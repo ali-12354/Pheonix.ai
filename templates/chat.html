@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Phoenix.ai - Scam Link Checker{% endblock %}
+{% block content %}
+  <section class="chat-workspace" aria-label="Phoenix chat checker">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">AI-powered phishing and scam analysis</p>
+        <h1>Phoenix</h1>
+      </div>
+      <div class="status-pill">Rules + RAG + ML fallback</div>
+    </header>
+
+    <div id="chatMessages" class="message-stream" aria-live="polite">
+      <div class="feedback-prompt" hidden>Was this verdict correct?</div>
+      <div class="empty-state">
+        <div class="empty-logo">P</div>
+        <h2>How can I help you check something?</h2>
+        <div class="suggestion-grid">
+          <button class="suggestion" type="button" data-prompt="Check this link: https://example.com/login">Check a suspicious link</button>
+          <button class="suggestion" type="button" data-prompt="Analyze this email for phishing signs: Dear user, verify your account urgently at https://example.com">Analyze an email</button>
+          <button class="suggestion" type="button" data-prompt="What should I do if I clicked a suspicious link?">Ask for next steps</button>
+          <button class="suggestion" type="button" data-prompt="Explain why this message might be malicious.">Explain a verdict</button>
+        </div>
+      </div>
+    </div>
+
+    <form id="chatForm" class="composer" data-endpoint="{{ url_for('chat.chat_analyze') }}" data-authenticated="{{ 'true' if current_user.is_authenticated else 'false' }}">
+      {% if rate_limit_message is defined and rate_limit_message %}
+        <div id="rateLimitState" hidden data-message="{{ rate_limit_message }}"></div>
+      {% endif %}
+      <div class="mode-switch" aria-label="Input type">
+        <label>
+          <input type="radio" name="type" value="auto" checked>
+          <span>Auto</span>
+        </label>
+        <label>
+          <input type="radio" name="type" value="url">
+          <span>URL</span>
+        </label>
+        <label>
+          <input type="radio" name="type" value="email">
+          <span>Email/Text</span>
+        </label>
+      </div>
+      <div class="composer-box">
+        <textarea id="messageInput" name="message" rows="1" placeholder="Paste a URL, email, or scam message"></textarea>
+        <button class="send-button" type="submit" aria-label="Send message">Send</button>
+      </div>
+      <p class="privacy-note">Phoenix stores a hashed copy of submissions and verdict metadata for safety review.</p>
+    </form>
+  </section>
+{% endblock %}
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/chat.js') }}" defer></script>
+{% endblock %}

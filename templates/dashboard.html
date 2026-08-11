@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - Phoenix.ai{% endblock %}
+{% block content %}
+  <section class="page-stack">
+    <header class="page-header">
+      <p class="eyebrow">Developer dashboard</p>
+      <h1>Your API keys</h1>
+      <p class="muted">{{ current_user.email }}</p>
+    </header>
+
+    {% if new_api_key %}
+      <div class="secret-box">
+        <strong>Your new API key</strong>
+        <p><strong>Copy this key now.</strong></p>
+        <p class="muted">This full key is shown once.</p>
+        <code>{{ new_api_key }}</code>
+      </div>
+    {% endif %}
+
+    <form method="post" action="{{ url_for('auth.create_api_key') }}" class="toolbar-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="primary-button" type="submit">Generate API key</button>
+    </form>
+
+    <div class="card-list">
+      {% for api_key in api_keys %}
+        <article class="data-card">
+          <div>
+            <strong>{{ api_key.tier|title }} tier</strong>
+            <p class="muted">Created {{ api_key.created_at }}</p>
+            <span class="status-chip {{ 'danger' if api_key.revoked else 'success' }}">{{ 'Revoked' if api_key.revoked else 'Active' }}</span>
+          </div>
+          {% if not api_key.revoked %}
+            <form method="post" action="{{ url_for('auth.revoke_api_key', key_id=api_key.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="ghost-button" type="submit">Revoke</button>
+            </form>
+          {% endif %}
+        </article>
+      {% else %}
+        <div class="empty-card">No API keys yet.</div>
+      {% endfor %}
+    </div>
+  </section>
+{% endblock %}

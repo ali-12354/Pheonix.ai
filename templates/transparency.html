@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Transparency - Phoenix.ai{% endblock %}
+{% block content %}
+  <section class="page-stack">
+    <header class="page-header">
+      <p class="eyebrow">Transparency</p>
+      <h1>Live safety metrics</h1>
+      <p class="muted">Aggregate platform stats and user feedback performance.</p>
+    </header>
+
+    <div class="metric-grid">
+      <div class="metric-card"><span>Total checks</span><strong>{{ stats.total_checks }}</strong></div>
+      <div class="metric-card"><span>Feedback entries</span><strong>{{ stats.total_feedback }}</strong></div>
+      <div class="metric-card"><span>Observed accuracy</span><strong>{{ '%.0f'|format(stats.average_accuracy * 100) }}%</strong></div>
+    </div>
+
+    <div class="section-heading">
+      <h2>Verdict distribution</h2>
+    </div>
+    <div class="table-card">
+      <div class="table-row"><span>Safe</span><strong>{{ stats.verdict_distribution.safe }}</strong></div>
+      <div class="table-row"><span>Suspicious</span><strong>{{ stats.verdict_distribution.suspicious }}</strong></div>
+      <div class="table-row"><span>Malicious</span><strong>{{ stats.verdict_distribution.malicious }}</strong></div>
+    </div>
+  </section>
+{% endblock %}

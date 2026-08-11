@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Admin - Phoenix.ai{% endblock %}
+{% block content %}
+  <section class="page-stack">
+    <header class="page-header">
+      <p class="eyebrow">Admin dashboard</p>
+      <h1>Review queue</h1>
+      <p class="muted">Total checks: {{ total_checks }}</p>
+    </header>
+
+    <div class="metric-grid">
+      <div class="metric-card"><span>Safe</span><strong>{{ verdict_counts.safe }}</strong></div>
+      <div class="metric-card"><span>Suspicious</span><strong>{{ verdict_counts.suspicious }}</strong></div>
+      <div class="metric-card"><span>Malicious</span><strong>{{ verdict_counts.malicious }}</strong></div>
+    </div>
+
+    <div class="section-heading">
+      <h2>API keys</h2>
+    </div>
+    <div class="table-card">
+      {% for api_key, owner_email in api_key_rows %}
+        <div class="table-row">
+          <div>
+            <strong>{{ owner_email }}</strong>
+            <p class="muted">{{ api_key.tier|title }} tier · Created {{ api_key.created_at }}</p>
+          </div>
+          <span class="status-chip {{ 'danger' if api_key.revoked else 'success' }}">{{ 'Revoked' if api_key.revoked else 'Active' }}</span>
+        </div>
+      {% else %}
+        <div class="table-row muted">No API keys generated yet.</div>
+      {% endfor %}
+    </div>
+
+    <div class="section-heading">
+      <h2>Flagged cases</h2>
+    </div>
+    <div class="card-list">
+      {% for item in review_queue %}
+        <article class="data-card wide">
+          <div>
+            <strong>Check {{ item.check_id }}</strong>
+            <p class="muted">{{ item.reason }}</p>
+            <span class="status-chip {{ 'success' if item.reviewed else 'warning' }}">{{ 'Reviewed' if item.reviewed else 'Pending' }}</span>
+          </div>
+          <form method="post" action="{{ url_for('admin.review_flag', flag_id=item.id) }}" class="inline-review-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input class="field" name="admin_notes" placeholder="Admin notes">
+            <button class="ghost-button" type="submit">Mark reviewed</button>
+          </form>
+        </article>
+      {% else %}
+        <div class="empty-card">No flagged checks yet.</div>
+      {% endfor %}
+    </div>
+
+    <div class="section-heading">
+      <h2>Top flagged inputs</h2>
+    </div>
+    <div class="table-card">
+      {% for row in top_flagged %}
+        <div class="table-row">
+          <code>{{ row[0] }}</code>
+          <strong>{{ row[1] }}</strong>
+        </div>
+      {% else %}
+        <div class="table-row muted">No flagged inputs yet.</div>
+      {% endfor %}
+    </div>
+  </section>
+{% endblock %}

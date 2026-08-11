@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Create account - Phoenix.ai{% endblock %}
+{% block content %}
+  <section class="auth-shell">
+    <div class="auth-card">
+      <p class="eyebrow">Create account</p>
+      <h1>Register</h1>
+      <form method="post" class="form-stack">
+        {{ form.hidden_tag() }}
+        <label>Email</label>
+        {{ form.email(class_="field", placeholder="you@example.com") }}
+        <label>Password</label>
+        {{ form.password(class_="field", placeholder="At least 10 characters") }}
+        {{ form.submit(class_="primary-button full-width") }}
+      </form>
+      <p class="muted">Already have an account? <a href="{{ url_for('auth.login') }}">Sign in</a>.</p>
+    </div>
+  </section>
+{% endblock %}
