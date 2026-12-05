@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
     {% block head %}{% endblock %}
   </head>
-  <body>
+  <body{% if request.endpoint in ['auth.login', 'auth.register'] %} class="auth-page-body"{% endif %}>
     {% set workspace_endpoint = request.endpoint in ['web.index', 'chat.chat_home', 'web.dashboard', 'web.transparency', 'auth.create_api_key'] %}
     <div class="app-shell{% if request.endpoint in ['auth.login', 'auth.register'] %} auth-app-shell{% elif workspace_endpoint %} chat-app-shell{% endif %}">
       {% if request.endpoint not in ['auth.login', 'auth.register'] %}
@@ -104,9 +104,25 @@
       <main class="main-panel{% if request.endpoint in ['auth.login', 'auth.register'] %} auth-main{% endif %}">
         {% with messages = get_flashed_messages(with_categories=true) %}
           {% if messages %}
-            <div class="flash-stack">
+            <div class="flash-stack" aria-live="polite">
               {% for category, message in messages %}
-                <div class="flash {{ category }}">{{ message }}</div>
+                {% set flash_error = category in ['error', 'danger'] %}
+                {% set flash_success = category == 'success' %}
+                <div class="flash {{ category }}" role="{{ 'alert' if flash_error else 'status' }}"{% if flash_success %} data-dismiss-after="3000"{% endif %}>
+                  <span class="flash-icon {{ 'error' if flash_error else 'success' if flash_success else 'info' }}" aria-hidden="true">
+                    {% if flash_error %}
+                      <svg viewBox="0 0 24 24"><path d="M12 8v5m0 3h.01"/><circle cx="12" cy="12" r="9"/></svg>
+                    {% elif flash_success %}
+                      <svg viewBox="0 0 24 24"><path d="m7 12 3.2 3.2L17.5 8"/></svg>
+                    {% else %}
+                      <svg viewBox="0 0 24 24"><path d="M12 10v6m0-9h.01"/><circle cx="12" cy="12" r="9"/></svg>
+                    {% endif %}
+                  </span>
+                  <span class="flash-content">
+                    <strong class="flash-title">{{ 'Error' if flash_error else 'Success' if flash_success else 'Notice' }}</strong>
+                    <span class="flash-message">{{ message }}</span>
+                  </span>
+                </div>
               {% endfor %}
             </div>
           {% endif %}
@@ -116,6 +132,7 @@
       </main>
     </div>
 
+    <script src="{{ url_for('static', filename='js/notifications.js') }}" defer></script>
     {% block scripts %}{% endblock %}
   </body>
 </html>

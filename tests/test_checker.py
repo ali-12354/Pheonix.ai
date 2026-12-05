@@ -67,6 +67,7 @@ class CheckerApiTests(unittest.TestCase):
     def test_home_requires_login_and_login_opens_chat(self) -> None:
         response = self.client.get("/", follow_redirects=True)
         self.assertEqual(response.status_code, 200)
+        self.assertIn(b'<body class="auth-page-body">', response.data)
         self.assertIn(b"Welcome back.", response.data)
 
         login_response = self.client.post(
@@ -76,6 +77,12 @@ class CheckerApiTests(unittest.TestCase):
         )
         self.assertEqual(login_response.status_code, 200)
         self.assertIn(b"What would you like to check today?", login_response.data)
+        self.assertIn(b"Security Assistant", login_response.data)
+        self.assertIn(b"Message Phoenix about a suspicious link or message", login_response.data)
+        self.assertIn(b'id="chatStatus" aria-live="polite"', login_response.data)
+        self.assertIn(b'class="flash success" role="status"', login_response.data)
+        self.assertIn(b'class="flash-icon success"', login_response.data)
+        self.assertIn(b'data-dismiss-after="3000"', login_response.data)
 
     def test_usage_and_history_return_data(self) -> None:
         self.client.post(
@@ -93,6 +100,10 @@ class CheckerApiTests(unittest.TestCase):
         self.assertGreaterEqual(len(history.get_json()["history"]), 1)
 
     def test_registration_login_and_api_key_management(self) -> None:
+        register_page = self.client.get("/auth/register")
+        self.assertEqual(register_page.status_code, 200)
+        self.assertIn(b'<body class="auth-page-body">', register_page.data)
+
         register_response = self.client.post(
             "/auth/register",
             data={"email": "newuser@example.com", "password": "password12345"},

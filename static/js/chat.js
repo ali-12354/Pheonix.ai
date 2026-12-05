@@ -7,6 +7,7 @@ const newChatButton = document.getElementById("newChatButton");
 const clearInputButton = document.getElementById("clearInputButton");
 const characterCount = document.getElementById("characterCount");
 const rateLimitState = document.getElementById("rateLimitState");
+const chatStatus = document.getElementById("chatStatus");
 const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
 let currentSessionId = null;
 let rateLimitLocked = false;
@@ -70,16 +71,28 @@ function getSubmitButton() {
   return form?.querySelector(".send-button") || null;
 }
 
+function setChatStatus(label, state) {
+  if (!chatStatus) return;
+  chatStatus.textContent = label;
+  chatStatus.parentElement.classList.toggle("is-analyzing", state === "analyzing");
+  chatStatus.parentElement.classList.toggle("is-locked", state === "locked");
+}
+
 function setComposerLocked(isLocked) {
   rateLimitLocked = isLocked;
   if (input) {
     input.disabled = isLocked;
-    input.placeholder = isLocked ? "Limit reached. Please try again later." : "Paste a suspicious URL, email, or message here...";
+    input.placeholder = isLocked ? "Limit reached. Please try again later." : "Message Phoenix about a suspicious link or message...";
   }
   const submitButton = getSubmitButton();
   if (submitButton) {
     submitButton.disabled = isLocked;
-    submitButton.textContent = isLocked ? "Limit reached" : "Analyze";
+    const label = isLocked ? "Analysis limit reached" : "Analyze submission";
+    submitButton.setAttribute("aria-label", label);
+    submitButton.title = label;
+  }
+  if (isLocked) {
+    setChatStatus("Limit reached", "locked");
   }
   updateCharacterCount();
 }
@@ -93,6 +106,8 @@ function showRateLimitPopup(message) {
   dialog.setAttribute("aria-modal", "true");
   dialog.setAttribute("aria-labelledby", "rateLimitTitle");
 
+  const icon = createElement("span", "rate-limit-icon", "!");
+  icon.setAttribute("aria-hidden", "true");
   const title = createElement("h2", "", "Limit reached");
   title.id = "rateLimitTitle";
   const body = createElement("p", "", message || "You can send up to 20 requests per hour. Please try again later.");
@@ -100,6 +115,7 @@ function showRateLimitPopup(message) {
   close.type = "button";
   close.addEventListener("click", () => backdrop.remove());
 
+  dialog.appendChild(icon);
   dialog.appendChild(title);
   dialog.appendChild(body);
   dialog.appendChild(close);
@@ -115,7 +131,6 @@ function addMessage(role, content) {
   if (content instanceof HTMLElement && content.classList.contains("verdict-card")) {
     wrapper.classList.add("report-message");
   }
-  const avatar = createElement("div", `avatar ${role === "assistant" ? "assistant" : ""}`, role === "assistant" ? "P" : "You");
   const bubble = createElement("div", "bubble");
 
   if (typeof content === "string") {
@@ -125,20 +140,48 @@ function addMessage(role, content) {
     bubble.appendChild(content);
   }
 
-  wrapper.appendChild(avatar);
+  const meta = createElement("div", `message-meta ${role === "user" ? "user-meta" : "assistant-meta"}`);
+  if (role === "user") {
+    meta.appendChild(createElement("span", "message-role-name", "You"));
+  } else {
+    meta.appendChild(createElement("span", "message-role-dot"));
+    meta.appendChild(createElement("span", "message-role-name", "Phoenix"));
+  }
+  wrapper.appendChild(meta);
   wrapper.appendChild(bubble);
   stream.appendChild(wrapper);
   scrollToLatest();
   return wrapper;
 }
 
+function addChatError(message) {
+  const notice = createElement("div", "chat-error-notice");
+  notice.setAttribute("role", "alert");
+  notice.appendChild(createElement("span", "chat-error-icon", "!"));
+  const copy = createElement("div", "chat-error-copy");
+  copy.appendChild(createElement("strong", "", "Something went wrong"));
+  copy.appendChild(createElement("p", "", message));
+  notice.appendChild(copy);
+  return addMessage("assistant", notice);
+}
+
 function addThinkingMessage() {
-  const thinking = createElement("div", "thinking");
-  thinking.appendChild(createElement("span", "", "Phoenix is checking"));
-  thinking.appendChild(createElement("span", "dot"));
-  thinking.appendChild(createElement("span", "dot"));
-  thinking.appendChild(createElement("span", "dot"));
-  return addMessage("assistant", thinking);
+  const progress = createElement("div", "analysis-progress");
+  progress.setAttribute("role", "status");
+  progress.setAttribute("aria-live", "polite");
+
+  const dots = createElement("span", "analysis-progress-dots");
+  dots.setAttribute("aria-hidden", "true");
+  dots.appendChild(createElement("span", "analysis-progress-dot"));
+  dots.appendChild(createElement("span", "analysis-progress-dot"));
+  dots.appendChild(createElement("span", "analysis-progress-dot"));
+  const copy = createElement("div", "analysis-progress-copy");
+  copy.appendChild(createElement("strong", "", "Analyzing your message"));
+  copy.appendChild(createElement("span", "", "Checking links and suspicious signals"));
+  progress.appendChild(dots);
+  progress.appendChild(copy);
+
+  return addMessage("assistant", progress);
 }
 
 function renderFeedback(checkId) {
@@ -304,7 +347,7 @@ async function loadSession(sessionId) {
   const response = await fetch(`${sessionList.dataset.sessionsEndpoint}/${sessionId}`);
   const data = await response.json();
   if (!response.ok) {
-    addMessage("assistant", data.error || "Unable to open that chat.");
+    addChatError(data.error || "Unable to open that chat.");
     return;
   }
   currentSessionId = data.session.id;
@@ -357,7 +400,7 @@ async function submitFeedback(checkId, isCorrect, clicked, other) {
     clicked.disabled = false;
     other.disabled = false;
     clicked.textContent = isCorrect ? "Helpful" : "Not helpful";
-    addMessage("assistant", error.message || "Feedback failed.");
+    addChatError(error.message || "Feedback failed.");
   }
 }
 
@@ -396,6 +439,7 @@ async function analyze(message) {
   }
 
   addMessage("user", message);
+  setChatStatus("Analyzing", "analyzing");
   const thinking = addThinkingMessage();
   const submitButton = getSubmitButton();
   submitButton.disabled = true;
@@ -424,7 +468,7 @@ async function analyze(message) {
     }
 
     if (!response.ok) {
-      addMessage("assistant", data.error || "Phoenix could not analyze that submission.");
+      addChatError(data.error || "Phoenix could not analyze that submission.");
       return;
     }
 
@@ -435,10 +479,13 @@ async function analyze(message) {
     }
   } catch (error) {
     thinking.remove();
-    addMessage("assistant", error.message || "Network error. Please try again.");
+    addChatError(error.message || "Network error. Please try again.");
   } finally {
     if (!rateLimitLocked) {
       submitButton.disabled = false;
+      setChatStatus("Ready", "ready");
+    } else {
+      setChatStatus("Limit reached", "locked");
     }
     scrollToLatest();
   }
