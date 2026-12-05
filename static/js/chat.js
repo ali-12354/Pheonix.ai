@@ -124,7 +124,7 @@ function showRateLimitPopup(message) {
   close.focus();
 }
 
-function addMessage(role, content) {
+function addMessage(role, content, options = {}) {
   removeEmptyState();
 
   const wrapper = createElement("article", `message ${role}`);
@@ -144,11 +144,16 @@ function addMessage(role, content) {
   if (role === "user") {
     meta.appendChild(createElement("span", "message-role-name", "You"));
   } else {
-    meta.appendChild(createElement("span", "message-role-dot"));
+    const dot = createElement("span", "message-role-dot");
+    dot.setAttribute("aria-hidden", "true");
+    meta.appendChild(dot);
     meta.appendChild(createElement("span", "message-role-name", "Phoenix"));
   }
   wrapper.appendChild(meta);
   wrapper.appendChild(bubble);
+  if (role === "assistant" && options.actions !== false) {
+    wrapper.appendChild(renderMessageActions(content, options.checkId));
+  }
   stream.appendChild(wrapper);
   scrollToLatest();
   return wrapper;
@@ -162,7 +167,7 @@ function addChatError(message) {
   copy.appendChild(createElement("strong", "", "Something went wrong"));
   copy.appendChild(createElement("p", "", message));
   notice.appendChild(copy);
-  return addMessage("assistant", notice);
+  return addMessage("assistant", notice, { actions: false });
 }
 
 function addThinkingMessage() {
@@ -181,26 +186,73 @@ function addThinkingMessage() {
   progress.appendChild(dots);
   progress.appendChild(copy);
 
-  return addMessage("assistant", progress);
+  return addMessage("assistant", progress, { actions: false });
 }
 
-function renderFeedback(checkId) {
-  const row = createElement("div", "feedback-row");
-  row.appendChild(createElement("span", "feedback-label", "Was this analysis helpful?"));
+function appendActionIcon(button, pathData) {
+  const namespace = "http://www.w3.org/2000/svg";
+  const icon = document.createElementNS(namespace, "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(namespace, "path");
+  path.setAttribute("d", pathData);
+  icon.appendChild(path);
+  button.appendChild(icon);
+}
 
-  const yes = createElement("button", "ghost-button", "Helpful");
-  const no = createElement("button", "ghost-button", "Not helpful");
-  yes.type = "button";
-  no.type = "button";
-  yes.setAttribute("aria-label", "This analysis was helpful");
-  no.setAttribute("aria-label", "This analysis was not helpful");
+function createMessageAction(label, iconPath) {
+  const button = createElement("button", "message-action-button");
+  button.type = "button";
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  appendActionIcon(button, iconPath);
+  button.appendChild(createElement("span", "message-action-label", label));
+  return button;
+}
 
-  yes.addEventListener("click", () => submitFeedback(checkId, true, yes, no));
-  no.addEventListener("click", () => submitFeedback(checkId, false, no, yes));
+function responseText(content) {
+  if (typeof content === "string") return content;
+  const copy = content.cloneNode(true);
+  copy.querySelectorAll(".message-actions, .feedback-row").forEach((element) => element.remove());
+  return (copy.innerText || copy.textContent || "").trim();
+}
 
-  row.appendChild(yes);
-  row.appendChild(no);
-  return row;
+function renderMessageActions(content, checkId) {
+  const actions = createElement("div", "message-actions");
+  const copy = createMessageAction("Copy", "M8 8h12v13H8zM4 16H3V3h12v1");
+  copy.addEventListener("click", async () => {
+    const label = copy.querySelector(".message-action-label");
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard access is unavailable.");
+      }
+      await navigator.clipboard.writeText(responseText(content));
+      label.textContent = "Copied";
+      copy.setAttribute("aria-label", "Response copied");
+      copy.title = "Response copied";
+    } catch (error) {
+      label.textContent = "Copy failed";
+      copy.setAttribute("aria-label", error.message || "Could not copy response");
+      copy.title = error.message || "Could not copy response";
+    }
+    window.setTimeout(() => {
+      if (!copy.isConnected) return;
+      label.textContent = "Copy";
+      copy.setAttribute("aria-label", "Copy");
+      copy.title = "Copy";
+    }, 1600);
+  });
+  actions.appendChild(copy);
+
+  if (checkId) {
+    const helpful = createMessageAction("Helpful", "M7 10v11H4V10h3Zm0 1 4-8c1-1 3 0 2 2l-1 4h6a2 2 0 0 1 2 2l-1 7a2 2 0 0 1-2 2H7");
+    const notHelpful = createMessageAction("Not helpful", "M7 14V3H4v11h3Zm0-1 4 8c1 1 3 0 2-2l-1-4h6a2 2 0 0 0 2-2l-1-7a2 2 0 0 0-2-2H7");
+    helpful.addEventListener("click", () => submitFeedback(checkId, true, helpful, notHelpful));
+    notHelpful.addEventListener("click", () => submitFeedback(checkId, false, notHelpful, helpful));
+    actions.appendChild(helpful);
+    actions.appendChild(notHelpful);
+  }
+  return actions;
 }
 
 function addReportSection(card, title, className) {
@@ -298,10 +350,6 @@ function renderVerdict(data) {
     card.appendChild(createElement("p", "report-cache-note", "This result was retrieved from the analysis cache."));
   }
 
-  if (data.check_id) {
-    card.appendChild(renderFeedback(data.check_id));
-  }
-
   return card;
 }
 
@@ -354,7 +402,8 @@ async function loadSession(sessionId) {
   stream.innerHTML = "";
   (data.messages || []).forEach((message) => {
     const verdict = message.role === "assistant" ? verdictFromStoredMessage(message) : null;
-    addMessage(message.role, verdict && !verdict.follow_up ? renderVerdict(verdict) : message.content);
+    const content = verdict && !verdict.follow_up ? renderVerdict(verdict) : message.content;
+    addMessage(message.role, content, { checkId: verdict?.check_id });
   });
   if (!(data.messages || []).length) renderEmptyState();
   clearActiveSession();
@@ -377,7 +426,10 @@ function startNewChat() {
 async function submitFeedback(checkId, isCorrect, clicked, other) {
   clicked.disabled = true;
   other.disabled = true;
-  clicked.textContent = "Recorded";
+  const label = clicked.querySelector(".message-action-label");
+  label.textContent = "Recorded";
+  clicked.setAttribute("aria-label", "Feedback recorded");
+  clicked.title = "Feedback recorded";
 
   try {
     const response = await fetch("/api/v1/feedback", {
@@ -399,7 +451,10 @@ async function submitFeedback(checkId, isCorrect, clicked, other) {
   } catch (error) {
     clicked.disabled = false;
     other.disabled = false;
-    clicked.textContent = isCorrect ? "Helpful" : "Not helpful";
+    const originalLabel = isCorrect ? "Helpful" : "Not helpful";
+    label.textContent = originalLabel;
+    clicked.setAttribute("aria-label", originalLabel);
+    clicked.title = originalLabel;
     addChatError(error.message || "Feedback failed.");
   }
 }
@@ -472,7 +527,11 @@ async function analyze(message) {
       return;
     }
 
-    addMessage("assistant", data.follow_up ? data.explanation : renderVerdict(data));
+    addMessage(
+      "assistant",
+      data.follow_up ? data.explanation : renderVerdict(data),
+      { checkId: data.check_id }
+    );
     if (data.session) {
       currentSessionId = data.session.id;
       await loadSessions();

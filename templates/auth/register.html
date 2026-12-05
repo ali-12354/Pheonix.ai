@@ -2,11 +2,21 @@
 {% block title %}Create account - Phoenix.ai{% endblock %}
 {% block content %}
   <section class="auth-layout">
+    <aside class="auth-feature-panel">
+      <div class="auth-feature-top">
+        <img class="auth-logo" src="{{ url_for('static', filename='images/phoenix-ai-security-emblem.png') }}" alt="Phoenix.ai — Detect, Analyze, Stay Safe">
+        <span class="auth-feature-tag"><span aria-hidden="true"></span> Session Sync</span>
+      </div>
+      <div class="auth-feature-content">
+        <h2>Keep every verdict and follow-up in one place.</h2>
+        <p>Revisit past checks, review detection signals, and ask follow-up questions as new concerns emerge.</p>
+      </div>
+     
+    </aside>
     <div class="auth-form-panel">
       <div class="auth-form-content">
-        <img class="auth-mobile-logo" src="{{ url_for('static', filename='images/phoenix-ai-security-emblem.png') }}" alt="Phoenix.ai — Detect, Analyze, Stay Safe">
         <p class="auth-kicker">GET STARTED</p>
-        <h1>Create your account.</h1>
+        <h1>Create your account</h1>
         <p class="auth-intro">Save your threat analysis and revisit previous security conversations anytime.</p>
         <form method="post" class="form-stack">
           {{ form.hidden_tag() }}
@@ -20,30 +30,8 @@
           {{ form.submit(class_="primary-button full-width auth-submit") }}
         </form>
         <p class="auth-switch">Already have an account? <a href="{{ url_for('auth.login') }}">Sign in</a></p>
-        <p class="auth-privacy">No payment or subscription is required to get started.</p>
       </div>
+      <p class="auth-privacy">© 2026 Phoenix.ai&nbsp;&nbsp; · &nbsp;&nbsp;No payment or subscription is required to get started.</p>
     </div>
-    <aside class="auth-feature-panel">
-      <div class="auth-feature-top">
-        <span>PRIVATE SECURITY HISTORY</span>
-        <span class="auth-feature-tag"><span aria-hidden="true"></span> Session Sync</span>
-      </div>
-      <div class="auth-feature-content">
-        <img class="auth-logo" src="{{ url_for('static', filename='images/phoenix-ai-security-emblem.png') }}" alt="Phoenix.ai — Detect, Analyze, Stay Safe">
-        <div class="auth-shield" aria-hidden="true">
-          <svg viewBox="0 0 64 72" fill="none">
-            <path d="M32 4 57 15v18c0 16-10 27-25 35C17 60 7 49 7 33V15L32 4Z" stroke="currentColor" stroke-width="1.5"/>
-            <path d="M34 20c1 9-7 12-5 20 1 4 4 6 8 7-1-4 3-7 3-12 5 5 7 10 5 15-2 7-8 11-15 10-8-1-13-7-12-14 1-7 7-11 10-17 2-3 3-6 2-9l4 4Z" fill="currentColor"/>
-          </svg>
-        </div>
-        <h2>Keep every verdict and follow-up in one place.</h2>
-        <p>Revisit past checks, review detection signals, and ask follow-up questions as new concerns emerge.</p>
-      </div>
-      <div class="auth-feature-footer">
-        <div><strong>Saved history</strong><span>Revisit past sessions</span></div>
-        <div><strong>Clear verdicts</strong><span>Safe, suspicious, malicious</span></div>
-        <div><strong>Transparent</strong><span>Confidence & signals</span></div>
-      </div>
-    </aside>
   </section>
 {% endblock %}
