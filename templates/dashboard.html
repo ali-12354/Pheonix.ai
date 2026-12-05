@@ -1,45 +1,121 @@
 {% extends "base.html" %}
 {% block title %}Dashboard - Phoenix.ai{% endblock %}
 {% block content %}
-  <section class="page-stack">
-    <header class="page-header">
-      <p class="eyebrow">Developer dashboard</p>
-      <h1>Your API keys</h1>
-      <p class="muted">{{ current_user.email }}</p>
+  <section class="workspace-page dashboard-page" aria-labelledby="dashboard-title">
+    <header class="topbar workspace-topbar">
+      <div>
+        <h1 id="dashboard-title">Your Security Overview</h1>
+        <p>Saved analysis activity and recent verdicts</p>
+      </div>
+      <div class="protection-status"><span aria-hidden="true"></span>Protection active</div>
     </header>
 
-    {% if new_api_key %}
-      <div class="secret-box">
-        <strong>Your new API key</strong>
-        <p><strong>Copy this key now.</strong></p>
-        <p class="muted">This full key is shown once.</p>
-        <code>{{ new_api_key }}</code>
-      </div>
-    {% endif %}
-
-    <form method="post" action="{{ url_for('auth.create_api_key') }}" class="toolbar-form">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button class="primary-button" type="submit">Generate API key</button>
-    </form>
-
-    <div class="card-list">
-      {% for api_key in api_keys %}
-        <article class="data-card">
-          <div>
-            <strong>{{ api_key.tier|title }} tier</strong>
-            <p class="muted">Created {{ api_key.created_at }}</p>
-            <span class="status-chip {{ 'danger' if api_key.revoked else 'success' }}">{{ 'Revoked' if api_key.revoked else 'Active' }}</span>
+    <div class="workspace-content">
+      <div class="dashboard-metrics" aria-label="Analysis overview">
+        <article class="overview-card">
+          <div class="overview-card-label">
+            <span>Total analyses</span>
+            <span class="overview-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19h16M7 16v-5m5 5V5m5 11v-8"/></svg></span>
           </div>
-          {% if not api_key.revoked %}
-            <form method="post" action="{{ url_for('auth.revoke_api_key', key_id=api_key.id) }}">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button class="ghost-button" type="submit">Revoke</button>
-            </form>
-          {% endif %}
+          <strong>{{ total_analyses }}</strong>
+          <p>Links, emails, and messages checked</p>
         </article>
-      {% else %}
-        <div class="empty-card">No API keys yet.</div>
-      {% endfor %}
+        <article class="overview-card">
+          <div class="overview-card-label">
+            <span>Recent analyses</span>
+            <span class="overview-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></span>
+          </div>
+          <strong>{{ recent_analyses }}</strong>
+          <p>Submitted in the past 7 days</p>
+        </article>
+        <article class="overview-card">
+          <div class="overview-card-label">
+            <span>Saved conversations</span>
+            <span class="overview-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5h14v11H9l-4 3V5Z"/><path d="M8 9h8m-8 3h5"/></svg></span>
+          </div>
+          <strong>{{ saved_conversations }}</strong>
+          <p>Available in your sidebar history</p>
+        </article>
+      </div>
+
+      <section class="dashboard-panel" aria-labelledby="activity-title">
+        <header class="panel-heading">
+          <div>
+            <h2 id="activity-title">Recent activity</h2>
+            <p>Select a session from the sidebar to continue a conversation.</p>
+          </div>
+          <a class="primary-button dashboard-action" href="{{ url_for('web.index') }}">＋ New analysis</a>
+        </header>
+
+        <div class="activity-list">
+          {% for check in recent_checks %}
+            <article class="activity-row">
+              <span class="activity-icon" aria-hidden="true">
+                {% if check.input_type == 'url' %}
+                  <svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 13v6H5V6h6"/></svg>
+                {% else %}
+                  <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>
+                {% endif %}
+              </span>
+              <div class="activity-details">
+                <strong>{% if check.input_type == 'url' %}URL analysis{% else %}Email or message analysis{% endif %}</strong>
+                <span>{{ check.signals|length }} signal{% if check.signals|length != 1 %}s{% endif %} considered · Check #{{ check.id }}</span>
+              </div>
+              <div class="activity-result">
+                <span class="status-chip {% if check.verdict == 'safe' %}success{% elif check.verdict == 'malicious' %}danger{% else %}warning{% endif %}">{{ check.verdict|title }}</span>
+                <span class="activity-confidence">{{ '%.0f'|format(check.confidence_score * 100) }}% · {{ check.created_at.strftime('%b %d, %I:%M %p') }}</span>
+              </div>
+            </article>
+          {% else %}
+            <div class="activity-empty">
+              <strong>No analyses yet</strong>
+              <p>Run a check from chat and your recent results will appear here.</p>
+            </div>
+          {% endfor %}
+        </div>
+        <p class="dashboard-note">Analysis results are automated indicators, not a guarantee. Review important decisions independently.</p>
+      </section>
+
+      <section class="dashboard-panel api-access-panel" aria-labelledby="api-access-title">
+        <header class="panel-heading">
+          <div>
+            <h2 id="api-access-title">Developer access</h2>
+            <p>Manage API keys for connecting Phoenix.ai to your tools.</p>
+          </div>
+          <form method="post" action="{{ url_for('auth.create_api_key') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="primary-button dashboard-action" type="submit">Generate API key</button>
+          </form>
+        </header>
+
+        {% if new_api_key %}
+          <div class="secret-box dashboard-secret">
+            <strong>Your new API key</strong>
+            <p><strong>Copy this key now.</strong> The full key is shown once.</p>
+            <code>{{ new_api_key }}</code>
+          </div>
+        {% endif %}
+
+        <div class="api-key-list">
+          {% for api_key in api_keys %}
+            <article class="api-key-row">
+              <div>
+                <strong>{{ api_key.tier|title }} tier</strong>
+                <span>Created {{ api_key.created_at.strftime('%b %d, %Y') }}</span>
+              </div>
+              <span class="status-chip {{ 'danger' if api_key.revoked else 'success' }}">{{ 'Revoked' if api_key.revoked else 'Active' }}</span>
+              {% if not api_key.revoked %}
+                <form method="post" action="{{ url_for('auth.revoke_api_key', key_id=api_key.id) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button class="ghost-button" type="submit">Revoke</button>
+                </form>
+              {% endif %}
+            </article>
+          {% else %}
+            <p class="api-key-empty">No API keys created yet.</p>
+          {% endfor %}
+        </div>
+      </section>
     </div>
   </section>
 {% endblock %}

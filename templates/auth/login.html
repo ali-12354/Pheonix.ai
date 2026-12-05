@@ -1,19 +1,35 @@
 {% extends "base.html" %}
 {% block title %}Sign in - Phoenix.ai{% endblock %}
 {% block content %}
-  <section class="auth-shell">
-    <div class="auth-card">
-      <p class="eyebrow">Account access</p>
-      <h1>Sign in</h1>
-      <form method="post" class="form-stack">
-        {{ form.hidden_tag() }}
-        <label>Email</label>
-        {{ form.email(class_="field", placeholder="you@example.com") }}
-        <label>Password</label>
-        {{ form.password(class_="field", placeholder="Your password") }}
-        {{ form.submit(class_="primary-button full-width") }}
-      </form>
-      <p class="muted">New here? <a href="{{ url_for('auth.register') }}">Create an account</a>.</p>
+  <section class="auth-layout">
+    <aside class="auth-feature-panel">
+      <div class="auth-feature-top">
+        <img class="auth-logo" src="{{ url_for('static', filename='images/phoenix-ai-security-emblem.png') }}" alt="Phoenix.ai — Detect, Analyze, Stay Safe">
+        <span class="auth-feature-tag"><span aria-hidden="true"></span> Rule Engine Active</span>
+      </div>
+      <div class="auth-feature-content">
+        <h2>Inspect links, emails, and messages before you act.</h2>
+        <p>Combine security signals and clear explanations to make more informed decisions.</p>
+      </div>
+    </aside>
+    <div class="auth-form-panel">
+      <div class="auth-form-content">
+        <p class="auth-kicker">SECURE ACCESS</p>
+        <h1>Log in to your account</h1>
+        <p class="auth-intro">Welcome back. Please enter your details to continue.</p>
+        <form method="post" class="form-stack">
+          {{ form.hidden_tag() }}
+          {{ form.email.label(class_="auth-label") }}
+          {{ form.email(class_="field", placeholder="you@example.com", autocomplete="email") }}
+          {% for error in form.email.errors %}<span class="auth-error">{{ error }}</span>{% endfor %}
+          {{ form.password.label(class_="auth-label") }}
+          {{ form.password(class_="field", placeholder="Enter your password", autocomplete="current-password") }}
+          {% for error in form.password.errors %}<span class="auth-error">{{ error }}</span>{% endfor %}
+          {{ form.submit(class_="primary-button full-width auth-submit") }}
+        </form>
+        <p class="auth-switch">New to Phoenix.ai? <a href="{{ url_for('auth.register') }}">Create an account</a></p>
+      </div>
+      <p class="auth-privacy">© 2026 Phoenix.ai&nbsp;&nbsp; · &nbsp;&nbsp;Automated analysis is guidance, not a substitute for verification.</p>
     </div>
   </section>
 {% endblock %}

@@ -7,6 +7,7 @@ from ..extensions import db
 from ..forms import LoginForm, RegisterForm
 from ..models import ApiKey, User
 from ..services.auth import generate_api_key, hash_api_key, hash_password, verify_password
+from ..services.dashboard import build_dashboard_data
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/auth")
 
@@ -14,7 +15,7 @@ auth_bp = Blueprint("auth", __name__, url_prefix="/auth")
 @auth_bp.route("/register", methods=["GET", "POST"])
 def register() -> str:
     if current_user.is_authenticated:
-        return redirect(url_for("web.dashboard"))
+        return redirect(url_for("web.index"))
 
     form = RegisterForm()
     if form.validate_on_submit():
@@ -29,7 +30,7 @@ def register() -> str:
         db.session.commit()
         login_user(user)
         flash("Account created.", "success")
-        return redirect(url_for("web.dashboard"))
+        return redirect(url_for("web.index"))
 
     return render_template("auth/register.html", form=form)
 
@@ -37,7 +38,7 @@ def register() -> str:
 @auth_bp.route("/login", methods=["GET", "POST"])
 def login() -> str:
     if current_user.is_authenticated:
-        return redirect(url_for("web.dashboard"))
+        return redirect(url_for("web.index"))
 
     form = LoginForm()
     if form.validate_on_submit():
@@ -50,7 +51,7 @@ def login() -> str:
         login_user(user)
         flash("Signed in.", "success")
         next_url = request.args.get("next")
-        return redirect(next_url or url_for("web.dashboard"))
+        return redirect(next_url or url_for("web.index"))
 
     return render_template("auth/login.html", form=form)
 
@@ -70,8 +71,11 @@ def create_api_key() -> str:
     api_key = ApiKey(user_id=current_user.id, key_hash=hash_api_key(plain_text_key))
     db.session.add(api_key)
     db.session.commit()
-    api_keys = ApiKey.query.filter_by(user_id=current_user.id).order_by(ApiKey.created_at.desc()).all()
-    return render_template("dashboard.html", api_keys=api_keys, new_api_key=plain_text_key)
+    return render_template(
+        "dashboard.html",
+        **build_dashboard_data(current_user.id, new_api_key=plain_text_key),
+        footer_text="Developed by Ali Haroon CEO & Co-Founder of Pheonixtech.ai",
+    )
 
 
 @auth_bp.post("/api-keys/<int:key_id>/revoke")

@@ -1,7 +1,7 @@
 import unittest
 
 from phoenix_ai import create_app
-from phoenix_ai.models import ApiKey, FlaggedForReview, User, db
+from phoenix_ai.models import ApiKey, ChatSession, Check, FlaggedForReview, User, db
 from phoenix_ai.services.auth import generate_api_key, hash_api_key, hash_password
 
 
@@ -64,6 +64,26 @@ class CheckerApiTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/v1/usage").status_code, 401)
         self.assertEqual(self.client.get("/api/v1/history").status_code, 401)
 
+    def test_home_requires_login_and_login_opens_chat(self) -> None:
+        response = self.client.get("/", follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'<body class="auth-page-body">', response.data)
+        self.assertIn(b"Welcome back.", response.data)
+
+        login_response = self.client.post(
+            "/auth/login",
+            data={"email": "tester@example.com", "password": "password123"},
+            follow_redirects=True,
+        )
+        self.assertEqual(login_response.status_code, 200)
+        self.assertIn(b"What would you like to check today?", login_response.data)
+        self.assertIn(b"Security Assistant", login_response.data)
+        self.assertIn(b"Message Phoenix about a suspicious link or message", login_response.data)
+        self.assertIn(b'id="chatStatus" aria-live="polite"', login_response.data)
+        self.assertIn(b'class="flash success" role="status"', login_response.data)
+        self.assertIn(b'class="flash-icon success"', login_response.data)
+        self.assertIn(b'data-dismiss-after="3000"', login_response.data)
+
     def test_usage_and_history_return_data(self) -> None:
         self.client.post(
             "/api/v1/check",
@@ -80,6 +100,10 @@ class CheckerApiTests(unittest.TestCase):
         self.assertGreaterEqual(len(history.get_json()["history"]), 1)
 
     def test_registration_login_and_api_key_management(self) -> None:
+        register_page = self.client.get("/auth/register")
+        self.assertEqual(register_page.status_code, 200)
+        self.assertIn(b'<body class="auth-page-body">', register_page.data)
+
         register_response = self.client.post(
             "/auth/register",
             data={"email": "newuser@example.com", "password": "password12345"},
@@ -87,7 +111,7 @@ class CheckerApiTests(unittest.TestCase):
         )
 
         self.assertEqual(register_response.status_code, 200)
-        self.assertIn(b"Your API keys", register_response.data)
+        self.assertIn(b"What would you like to check today?", register_response.data)
 
         self.client.post("/auth/logout", follow_redirects=True)
 
@@ -98,14 +122,38 @@ class CheckerApiTests(unittest.TestCase):
         )
 
         self.assertEqual(login_response.status_code, 200)
-        self.assertIn(b"Your API keys", login_response.data)
+        self.assertIn(b"What would you like to check today?", login_response.data)
 
         dashboard_response = self.client.get("/dashboard")
         self.assertEqual(dashboard_response.status_code, 200)
+        self.assertIn(b"Your Security Overview", dashboard_response.data)
+
+        with self.app.app_context():
+            user = User.query.filter_by(email="newuser@example.com").first()
+            check = Check(
+                user_id=user.id,
+                input_type="url",
+                input_hash="dashboard-test-hash",
+                verdict="suspicious",
+                confidence_score=0.84,
+                signals=["URL does not use HTTPS"],
+            )
+            chat_session = ChatSession(user_id=user.id, title="Invoice link check")
+            db.session.add_all([check, chat_session])
+            db.session.commit()
+            chat_session_id = chat_session.id
+
+        dashboard_response = self.client.get("/dashboard")
+        self.assertIn(b"1", dashboard_response.data)
+        self.assertIn(b"URL analysis", dashboard_response.data)
+        self.assertIn(b"84%", dashboard_response.data)
+        self.assertIn(b"Invoice link check", dashboard_response.data)
+        self.assertIn(f'href="/?session_id={chat_session_id}"'.encode(), dashboard_response.data)
 
         create_key_response = self.client.post("/auth/api-keys/create", follow_redirects=True)
         self.assertEqual(create_key_response.status_code, 200)
         self.assertIn(b"Copy this key now.", create_key_response.data)
+        self.assertIn(b"Your Security Overview", create_key_response.data)
 
         with self.app.app_context():
             api_key = ApiKey.query.filter_by(user_id=User.query.filter_by(email="newuser@example.com").first().id).first()

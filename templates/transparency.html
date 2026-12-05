@@ -1,26 +1,100 @@
 {% extends "base.html" %}
 {% block title %}Transparency - Phoenix.ai{% endblock %}
 {% block content %}
-  <section class="page-stack">
-    <header class="page-header">
-      <p class="eyebrow">Transparency</p>
-      <h1>Live safety metrics</h1>
-      <p class="muted">Aggregate platform stats and user feedback performance.</p>
+  <section class="workspace-page transparency-page" aria-labelledby="transparency-title">
+    <header class="topbar workspace-topbar">
+      <div>
+        <h1 id="transparency-title">Understand Your Security Results</h1>
+        <p>How Phoenix.ai evaluates links, emails, and messages</p>
+      </div>
+      <div class="protection-status"><span aria-hidden="true"></span>Analysis active</div>
     </header>
 
-    <div class="metric-grid">
-      <div class="metric-card"><span>Total checks</span><strong>{{ stats.total_checks }}</strong></div>
-      <div class="metric-card"><span>Feedback entries</span><strong>{{ stats.total_feedback }}</strong></div>
-      <div class="metric-card"><span>Observed accuracy</span><strong>{{ '%.0f'|format(stats.average_accuracy * 100) }}%</strong></div>
-    </div>
+    <div class="workspace-content transparency-content">
+      <section aria-labelledby="analyzes-title">
+        <h2 class="content-section-title" id="analyzes-title">What Phoenix.ai analyzes</h2>
+        <div class="analysis-type-grid">
+          <article class="explain-card">
+            <span class="explain-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 13v6H5V6h6"/></svg></span>
+            <h3>Suspicious URLs</h3>
+            <p>Checks link structure, HTTPS use, unusual length, IP addresses, and suspicious words.</p>
+          </article>
+          <article class="explain-card">
+            <span class="explain-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg></span>
+            <h3>Phishing emails</h3>
+            <p>Looks for urgent or suspicious wording, embedded links, and other phishing indicators.</p>
+          </article>
+          <article class="explain-card">
+            <span class="explain-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5h14v11H9l-4 3V5Z"/><path d="M8 9h8m-8 3h5"/></svg></span>
+            <h3>Scam messages</h3>
+            <p>Reviews text for pressure tactics, requests for sensitive information, and risky links.</p>
+          </article>
+        </div>
+      </section>
 
-    <div class="section-heading">
-      <h2>Verdict distribution</h2>
-    </div>
-    <div class="table-card">
-      <div class="table-row"><span>Safe</span><strong>{{ stats.verdict_distribution.safe }}</strong></div>
-      <div class="table-row"><span>Suspicious</span><strong>{{ stats.verdict_distribution.suspicious }}</strong></div>
-      <div class="table-row"><span>Malicious</span><strong>{{ stats.verdict_distribution.malicious }}</strong></div>
+      <section class="explain-card method-card" aria-labelledby="method-title">
+        <h2 id="method-title">How analysis works</h2>
+        <p>Phoenix.ai normalizes the submitted content, extracts URLs, and checks for known risk indicators. When available, additional model and knowledge-base signals can contribute to the assessment. The result combines these signals into a verdict, confidence estimate, and practical explanation. A clean result does not guarantee that content is safe.</p>
+      </section>
+
+      <section aria-labelledby="verdicts-title">
+        <h2 class="content-section-title" id="verdicts-title">Understanding verdicts</h2>
+        <div class="verdict-guide-grid">
+          <article class="explain-card verdict-guide safe">
+            <span class="status-chip success">Safe</span>
+            <p>No strong indicators were detected by the checks that ran. Stay cautious with unexpected requests.</p>
+          </article>
+          <article class="explain-card verdict-guide suspicious">
+            <span class="status-chip warning">Suspicious</span>
+            <p>One or more risk indicators were detected. Verify the sender and destination before taking action.</p>
+          </article>
+          <article class="explain-card verdict-guide malicious">
+            <span class="status-chip danger">Malicious</span>
+            <p>Strong risk indicators were detected. Avoid opening links or sharing information with the source.</p>
+          </article>
+        </div>
+      </section>
+
+      <div class="transparency-detail-grid">
+        <section class="explain-card detail-card" aria-labelledby="confidence-title">
+          <span class="explain-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="m8 14 2-3 2 2 4-5"/></svg></span>
+          <h2 id="confidence-title">Understanding confidence scores</h2>
+          <p>The score reflects the strength of signals found by the checks that ran. It is an estimate, not a guarantee or a calibrated probability that a message is malicious.</p>
+        </section>
+        <section class="explain-card detail-card" aria-labelledby="safety-title">
+          <span class="explain-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 20 7v5c0 5-3.5 8-8 10-4.5-2-8-5-8-10V7l8-4Z"/><path d="m8.5 12 2.2 2.2 4.8-5"/></svg></span>
+          <h2 id="safety-title">Staying safe online</h2>
+          <ul>
+            <li>Never share passwords, payment details, or verification codes from a link in a message.</li>
+            <li>Check the sender and website address using a trusted, independently opened channel.</li>
+            <li>When in doubt, pause and contact the organization through its official website or phone number.</li>
+          </ul>
+        </section>
+      </div>
+
+      <section class="dashboard-panel live-metrics-panel" aria-labelledby="metrics-title">
+        <header class="panel-heading">
+          <div>
+            <h2 id="metrics-title">Live safety metrics</h2>
+            <p>Aggregate checks and feedback recorded by Phoenix.ai.</p>
+          </div>
+        </header>
+        <div class="transparency-metrics">
+          <div><span>Total analyses</span><strong>{{ stats.total_checks }}</strong></div>
+          <div><span>Feedback entries</span><strong>{{ stats.total_feedback }}</strong></div>
+          <div>
+            <span>Observed feedback accuracy</span>
+            <strong>{% if stats.total_feedback %}{{ '%.0f'|format(stats.average_accuracy * 100) }}%{% else %}—{% endif %}</strong>
+          </div>
+        </div>
+        <div class="distribution-row" aria-label="Verdict counts">
+          <span>Verdict counts</span>
+          <span class="status-chip success">Safe {{ stats.verdict_distribution.safe }}</span>
+          <span class="status-chip warning">Suspicious {{ stats.verdict_distribution.suspicious }}</span>
+          <span class="status-chip danger">Malicious {{ stats.verdict_distribution.malicious }}</span>
+        </div>
+        <p class="dashboard-note">Feedback accuracy is based only on submitted feedback and may not represent all analyses.</p>
+      </section>
     </div>
   </section>
 {% endblock %}

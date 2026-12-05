@@ -1,52 +1,75 @@
 {% extends "base.html" %}
-{% block title %}Phoenix.ai - Scam Link Checker{% endblock %}
+{% block title %}New chat - Phoenix.ai{% endblock %}
 {% block content %}
-  <section class="chat-workspace" aria-label="Phoenix chat checker">
-    <header class="topbar">
-      <div>
-        <p class="eyebrow">AI-powered phishing and scam analysis</p>
-        <h1>Phoenix</h1>
+  <section class="chat-workspace" aria-label="Phoenix security assistant">
+    <header class="topbar chat-topbar">
+      <div class="chat-heading-group">
+        <div class="chat-heading">
+          <h1>Security Assistant</h1>
+          <span class="chat-heading-context">Threat analysis</span>
+        </div>
       </div>
-      <div class="status-pill">Rules + RAG + ML fallback</div>
+      <div class="chat-topbar-actions">
+        <div class="protection-status"><span aria-hidden="true"></span><strong id="chatStatus" aria-live="polite">Ready</strong></div>
+      </div>
     </header>
 
-    <div id="chatMessages" class="message-stream" aria-live="polite">
+    <div id="chatMessages" class="message-stream chat-message-stream" aria-live="polite">
       <div class="feedback-prompt" hidden>Was this verdict correct?</div>
       <div class="empty-state">
-        <div class="empty-logo">P</div>
-        <h2>How can I help you check something?</h2>
+        <div class="empty-state-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M12 3 20 7v5c0 5-3.5 8-8 10-4.5-2-8-5-8-10V7l8-4Z" stroke="currentColor" stroke-width="1.5"/>
+            <path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <h2>What would you like to check today?</h2>
+        <p class="empty-description">Paste a suspicious link, email, or message. Phoenix will help you understand the potential risk.</p>
         <div class="suggestion-grid">
-          <button class="suggestion" type="button" data-prompt="Check this link: https://example.com/login">Check a suspicious link</button>
-          <button class="suggestion" type="button" data-prompt="Analyze this email for phishing signs: Dear user, verify your account urgently at https://example.com">Analyze an email</button>
-          <button class="suggestion" type="button" data-prompt="What should I do if I clicked a suspicious link?">Ask for next steps</button>
-          <button class="suggestion" type="button" data-prompt="Explain why this message might be malicious.">Explain a verdict</button>
+          <button class="suggestion analysis-card" type="button" data-type="url" data-prompt="https://example.com/login">
+            <span class="analysis-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 13v6H5V6h6"/></svg></span>
+            <span class="analysis-card-title">Link Analysis</span>
+            <span class="analysis-card-description">Check whether a URL looks suspicious.</span>
+          </button>
+          <button class="suggestion analysis-card" type="button" data-type="email" data-prompt="Analyze this email for phishing signs: Dear user, verify your account urgently at https://example.com">
+            <span class="analysis-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg></span>
+            <span class="analysis-card-title">Email Analysis</span>
+            <span class="analysis-card-description">Inspect a suspicious email for phishing indicators.</span>
+          </button>
+          <button class="suggestion analysis-card" type="button" data-type="email" data-prompt="I received a message saying: Your account will be suspended. Verify your account urgently. Is this a scam?">
+            <span class="analysis-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5h14v11H9l-4 3V5Z"/><path d="M8 9h8m-8 3h5"/></svg></span>
+            <span class="analysis-card-title">Message Analysis</span>
+            <span class="analysis-card-description">Review a text message for common scam patterns.</span>
+          </button>
         </div>
       </div>
     </div>
 
-    <form id="chatForm" class="composer" data-endpoint="{{ url_for('chat.chat_analyze') }}" data-authenticated="{{ 'true' if current_user.is_authenticated else 'false' }}">
+    <form id="chatForm" class="composer chat-composer" data-endpoint="{{ url_for('chat.chat_analyze') }}" data-authenticated="{{ 'true' if current_user.is_authenticated else 'false' }}" data-url-limit="{{ config['MAX_URL_LENGTH'] }}" data-text-limit="{{ config['MAX_TEXT_LENGTH'] }}">
       {% if rate_limit_message is defined and rate_limit_message %}
         <div id="rateLimitState" hidden data-message="{{ rate_limit_message }}"></div>
       {% endif %}
-      <div class="mode-switch" aria-label="Input type">
-        <label>
-          <input type="radio" name="type" value="auto" checked>
-          <span>Auto</span>
-        </label>
-        <label>
-          <input type="radio" name="type" value="url">
-          <span>URL</span>
-        </label>
-        <label>
-          <input type="radio" name="type" value="email">
-          <span>Email/Text</span>
-        </label>
-      </div>
+      <input id="inputType" type="hidden" name="type" value="auto">
       <div class="composer-box">
-        <textarea id="messageInput" name="message" rows="1" placeholder="Paste a URL, email, or scam message"></textarea>
-        <button class="send-button" type="submit" aria-label="Send message">Send</button>
+        <textarea id="messageInput" name="message" rows="1" maxlength="{{ config['MAX_TEXT_LENGTH'] }}" placeholder="Message Phoenix about a suspicious link or message..." aria-label="Suspicious URL, email, or message"></textarea>
+        <div class="composer-actions">
+          <div class="composer-tools">
+            <span class="composer-security-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none"><path d="M12 3 20 7v5c0 5-3.5 8-8 10-4.5-2-8-5-8-10V7l8-4Z"/><path d="m9 12 2 2 4-4"/></svg>
+            </span>
+            <span class="composer-context">Link, email, or message</span>
+            <button id="clearInputButton" class="clear-input" type="button" disabled>Clear</button>
+          </div>
+          <div class="composer-submit-tools">
+            <span id="characterCount" class="character-count" aria-live="polite">0 / {{ "{:,}".format(config['MAX_TEXT_LENGTH']) }}</span>
+            <span class="composer-keyboard-hint">Enter to analyze · Shift + Enter for a new line</span>
+            <button class="send-button" type="submit" aria-label="Analyze submission" title="Analyze submission">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
+            </button>
+          </div>
+        </div>
       </div>
-      <p class="privacy-note">Phoenix stores a hashed copy of submissions and verdict metadata for safety review.</p>
+      <p class="privacy-note">Enter to analyze <span class="privacy-separator" aria-hidden="true">·</span> Shift + Enter for a new line <span class="privacy-separator" aria-hidden="true">·</span> Never include passwords or payment details.</p>
     </form>
   </section>
 {% endblock %}

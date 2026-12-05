@@ -5,58 +5,125 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{% block title %}Phoenix.ai{% endblock %}</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/favicon.svg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
     {% block head %}{% endblock %}
   </head>
-  <body>
-    <div class="app-shell">
-      <aside class="sidebar" aria-label="Primary navigation">
-        <a class="brand" href="{{ url_for('web.index') }}" aria-label="Phoenix.ai home">
-          <span class="brand-mark">P</span>
-          <span>Phoenix.ai</span>
-        </a>
+  <body{% if request.endpoint in ['auth.login', 'auth.register'] %} class="auth-page-body"{% endif %}>
+    {% set workspace_endpoint = request.endpoint in ['web.index', 'chat.chat_home', 'web.dashboard', 'web.transparency', 'auth.create_api_key'] %}
+    <div class="app-shell{% if request.endpoint in ['auth.login', 'auth.register'] %} auth-app-shell{% elif workspace_endpoint %} chat-app-shell{% endif %}">
+      {% if request.endpoint not in ['auth.login', 'auth.register'] %}
+        <aside class="sidebar{% if workspace_endpoint %} chat-sidebar{% endif %}" aria-label="Primary navigation">
+          <a class="brand" href="{{ url_for('web.index') }}" aria-label="Phoenix.ai home">
+            <img class="brand-logo" src="{{ url_for('static', filename='images/phoenix-ai-security-emblem.png') }}" alt="Phoenix.ai">
+          </a>
 
-        <nav class="side-nav">
-          <a class="nav-item {% if request.endpoint in ['web.index', 'chat.chat_home'] %}active{% endif %}" href="{{ url_for('web.index') }}">New check</a>
-          <a class="nav-item {% if request.endpoint == 'web.transparency' %}active{% endif %}" href="{{ url_for('web.transparency') }}">Transparency</a>
-          {% if current_user.is_authenticated %}
-            <a class="nav-item {% if request.endpoint == 'web.dashboard' %}active{% endif %}" href="{{ url_for('web.dashboard') }}">Dashboard</a>
-            {% if current_user.role == 'admin' %}
-              <a class="nav-item {% if request.endpoint == 'web.admin_dashboard' %}active{% endif %}" href="{{ url_for('web.admin_dashboard') }}">Admin</a>
+          {% if workspace_endpoint %}
+            <section class="chat-new-section">
+              {% if request.endpoint in ['web.index', 'chat.chat_home'] %}
+                <button id="newChatButton" class="primary-button full-width chat-new-button" type="button">
+                  <span aria-hidden="true">+</span> New chat
+                </button>
+              {% else %}
+                <a class="primary-button full-width chat-new-button" href="{{ url_for('web.index') }}">
+                  <span aria-hidden="true">+</span> New chat
+                </a>
+              {% endif %}
+            </section>
+          {% endif %}
+
+          <nav class="side-nav">
+            <a class="nav-item {% if request.endpoint in ['web.index', 'chat.chat_home'] %}active{% endif %}" href="{{ url_for('web.index') }}">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 3V5Z"/><path d="M8 9h8M8 12h5"/></svg>
+              <span>Chat</span>
+            </a>
+            {% if current_user.is_authenticated %}
+              <a class="nav-item {% if request.endpoint in ['web.dashboard', 'auth.create_api_key'] %}active{% endif %}" href="{{ url_for('web.dashboard') }}">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h7V4H4v9ZM15 20h5v-9h-5v9ZM15 7h5V4h-5v3ZM4 20h7v-3H4v3Z"/></svg>
+                <span>Dashboard</span>
+              </a>
+              {% if current_user.role == 'admin' %}
+                <a class="nav-item {% if request.endpoint == 'web.admin_dashboard' %}active{% endif %}" href="{{ url_for('web.admin_dashboard') }}">Admin</a>
+              {% endif %}
             {% endif %}
+            <a class="nav-item {% if request.endpoint == 'web.transparency' %}active{% endif %}" href="{{ url_for('web.transparency') }}">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 7v5c0 5-3.5 8-8 10-4.5-2-8-5-8-10V7l8-4Z"/><path d="m8.5 12 2.2 2.2 4.8-5"/></svg>
+              <span>Transparency</span>
+            </a>
+          </nav>
+
+          {% if current_user.is_authenticated and workspace_endpoint %}
+            <section class="chat-history-panel chat-recent-panel" aria-label="Recent conversations">
+              <div class="history-heading">Recent conversations</div>
+              {% if request.endpoint in ['web.index', 'chat.chat_home'] %}
+                <div id="chatSessionList" class="chat-session-list" data-sessions-endpoint="{{ url_for('chat.chat_sessions') }}" data-create-endpoint="{{ url_for('chat.chat_create_session') }}">
+                  <div class="history-empty">Loading conversations...</div>
+                </div>
+              {% else %}
+                <div class="chat-session-list">
+                  {% for chat_session in recent_sessions|default([], true) %}
+                    <a class="chat-session-item" href="{{ url_for('web.index', session_id=chat_session.id) }}">{{ chat_session.title or 'New chat' }}</a>
+                  {% else %}
+                    <div class="history-empty">No previous chats yet.</div>
+                  {% endfor %}
+                </div>
+              {% endif %}
+            </section>
           {% endif %}
-        </nav>
 
-        {% if current_user.is_authenticated and request.endpoint in ['web.index', 'chat.chat_home'] %}
-          <section class="chat-history-panel" aria-label="Chat history">
-            <button id="newChatButton" class="primary-button full-width" type="button">+ New chat</button>
-            <div class="history-heading">Previous chats</div>
-            <div id="chatSessionList" class="chat-session-list" data-sessions-endpoint="{{ url_for('chat.chat_sessions') }}" data-create-endpoint="{{ url_for('chat.chat_create_session') }}">
-              <div class="history-empty">Loading chats...</div>
-            </div>
-          </section>
-        {% endif %}
+          <div class="sidebar-footer">
+            {% if current_user.is_authenticated %}
+              {% if workspace_endpoint %}
+                <div class="chat-account">
+                  <span class="chat-account-avatar">{{ current_user.email[:1]|upper }}</span>
+                  <span class="chat-account-info">
+                    <strong>{{ current_user.email.split('@')[0] }}</strong>
+                    <span>{{ current_user.email }}</span>
+                  </span>
+                  <form method="post" action="{{ url_for('auth.logout') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button class="chat-logout" type="submit" aria-label="Sign out" title="Sign out">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M8 12h10"/></svg>
+                    </button>
+                  </form>
+                </div>
+              {% else %}
+                <div class="account-pill">{{ current_user.email }}</div>
+                <form method="post" action="{{ url_for('auth.logout') }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button class="ghost-button full-width" type="submit">Sign out</button>
+                </form>
+              {% endif %}
+            {% else %}
+              <a class="ghost-button full-width" href="{{ url_for('auth.login') }}">Sign in</a>
+              <a class="primary-button full-width" href="{{ url_for('auth.register') }}">Create account</a>
+            {% endif %}
+          </div>
+        </aside>
+      {% endif %}
 
-        <div class="sidebar-footer">
-          {% if current_user.is_authenticated %}
-            <div class="account-pill">{{ current_user.email }}</div>
-            <form method="post" action="{{ url_for('auth.logout') }}">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button class="ghost-button full-width" type="submit">Sign out</button>
-            </form>
-          {% else %}
-            <a class="ghost-button full-width" href="{{ url_for('auth.login') }}">Sign in</a>
-            <a class="primary-button full-width" href="{{ url_for('auth.register') }}">Create account</a>
-          {% endif %}
-        </div>
-      </aside>
-
-      <main class="main-panel">
+      <main class="main-panel{% if request.endpoint in ['auth.login', 'auth.register'] %} auth-main{% endif %}">
         {% with messages = get_flashed_messages(with_categories=true) %}
           {% if messages %}
-            <div class="flash-stack">
+            <div class="flash-stack" aria-live="polite">
               {% for category, message in messages %}
-                <div class="flash {{ category }}">{{ message }}</div>
+                {% set flash_error = category in ['error', 'danger'] %}
+                {% set flash_success = category == 'success' %}
+                <div class="flash {{ category }}" role="{{ 'alert' if flash_error else 'status' }}"{% if flash_success %} data-dismiss-after="3000"{% endif %}>
+                  <span class="flash-icon {{ 'error' if flash_error else 'success' if flash_success else 'info' }}" aria-hidden="true">
+                    {% if flash_error %}
+                      <svg viewBox="0 0 24 24"><path d="M12 8v5m0 3h.01"/><circle cx="12" cy="12" r="9"/></svg>
+                    {% elif flash_success %}
+                      <svg viewBox="0 0 24 24"><path d="m7 12 3.2 3.2L17.5 8"/></svg>
+                    {% else %}
+                      <svg viewBox="0 0 24 24"><path d="M12 10v6m0-9h.01"/><circle cx="12" cy="12" r="9"/></svg>
+                    {% endif %}
+                  </span>
+                  <span class="flash-content">
+                    <strong class="flash-title">{{ 'Error' if flash_error else 'Success' if flash_success else 'Notice' }}</strong>
+                    <span class="flash-message">{{ message }}</span>
+                  </span>
+                </div>
               {% endfor %}
             </div>
           {% endif %}
@@ -66,6 +133,7 @@
       </main>
     </div>
 
+    <script src="{{ url_for('static', filename='js/notifications.js') }}" defer></script>
     {% block scripts %}{% endblock %}
   </body>
 </html>
