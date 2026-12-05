@@ -50,8 +50,15 @@ class FeedbackAndTransparencyTests(unittest.TestCase):
 
         transparency_response = self.client.get("/transparency")
         self.assertEqual(transparency_response.status_code, 200)
+        self.assertIn(b"Understand Your Security Results", transparency_response.data)
+        self.assertIn(b"Suspicious URLs", transparency_response.data)
         self.assertIn(b"Live safety metrics", transparency_response.data)
 
+        self.client.post(
+            "/auth/login",
+            data={"email": "feedback@example.com", "password": "password12345"},
+            follow_redirects=True,
+        )
         chat_response = self.client.post(
             "/chat",
             data={"message": "http://192.168.1.50/login", "type": "url"},

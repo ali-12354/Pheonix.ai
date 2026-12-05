@@ -1,8 +1,11 @@
 const form = document.getElementById("chatForm");
 const input = document.getElementById("messageInput");
+const inputType = document.getElementById("inputType");
 const stream = document.getElementById("chatMessages");
 const sessionList = document.getElementById("chatSessionList");
 const newChatButton = document.getElementById("newChatButton");
+const clearInputButton = document.getElementById("clearInputButton");
+const characterCount = document.getElementById("characterCount");
 const rateLimitState = document.getElementById("rateLimitState");
 const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
 let currentSessionId = null;
@@ -23,13 +26,30 @@ function renderEmptyState() {
   stream.innerHTML = `
     <div class="feedback-prompt" hidden>Was this verdict correct?</div>
     <div class="empty-state">
-      <div class="empty-logo">P</div>
-      <h2>How can I help you check something?</h2>
+      <div class="empty-state-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none">
+          <path d="M12 3 20 7v5c0 5-3.5 8-8 10-4.5-2-8-5-8-10V7l8-4Z" stroke="currentColor" stroke-width="1.5"/>
+          <path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <h2>What would you like to check today?</h2>
+      <p class="empty-description">Paste a suspicious link, email, or message. Phoenix will help you understand the potential risk.</p>
       <div class="suggestion-grid">
-        <button class="suggestion" type="button" data-prompt="Check this link: https://example.com/login">Check a suspicious link</button>
-        <button class="suggestion" type="button" data-prompt="Analyze this email for phishing signs: Dear user, verify your account urgently at https://example.com">Analyze an email</button>
-        <button class="suggestion" type="button" data-prompt="What should I do if I clicked a suspicious link?">Ask for next steps</button>
-        <button class="suggestion" type="button" data-prompt="Explain why this message might be malicious.">Explain a verdict</button>
+        <button class="suggestion analysis-card" type="button" data-type="url" data-prompt="https://example.com/login">
+          <span class="analysis-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 5h6v6M19 5l-9 9M18 13v5H6V6h5"/></svg></span>
+          <span class="analysis-card-title">Link Analysis</span>
+          <span class="analysis-card-description">Check whether a URL looks suspicious.</span>
+        </button>
+        <button class="suggestion analysis-card" type="button" data-type="email" data-prompt="Analyze this email for phishing signs: Dear user, verify your account urgently at https://example.com">
+          <span class="analysis-card-icon" aria-hidden="true">@</span>
+          <span class="analysis-card-title">Email Analysis</span>
+          <span class="analysis-card-description">Inspect a suspicious email for phishing indicators.</span>
+        </button>
+        <button class="suggestion analysis-card" type="button" data-type="email" data-prompt="I received a message saying: Your account will be suspended. Verify your account urgently. Is this a scam?">
+          <span class="analysis-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg></span>
+          <span class="analysis-card-title">Message Analysis</span>
+          <span class="analysis-card-description">Review a text message for common scam patterns.</span>
+        </button>
       </div>
     </div>`;
   bindSuggestions();
@@ -54,13 +74,14 @@ function setComposerLocked(isLocked) {
   rateLimitLocked = isLocked;
   if (input) {
     input.disabled = isLocked;
-    input.placeholder = isLocked ? "Limit reached. Please try again later." : "Paste a URL, email, or scam message";
+    input.placeholder = isLocked ? "Limit reached. Please try again later." : "Paste a suspicious URL, email, or message here...";
   }
   const submitButton = getSubmitButton();
   if (submitButton) {
     submitButton.disabled = isLocked;
-    submitButton.textContent = isLocked ? "Limit reached" : "Send";
+    submitButton.textContent = isLocked ? "Limit reached" : "Analyze";
   }
+  updateCharacterCount();
 }
 
 function showRateLimitPopup(message) {
@@ -91,6 +112,9 @@ function addMessage(role, content) {
   removeEmptyState();
 
   const wrapper = createElement("article", `message ${role}`);
+  if (content instanceof HTMLElement && content.classList.contains("verdict-card")) {
+    wrapper.classList.add("report-message");
+  }
   const avatar = createElement("div", `avatar ${role === "assistant" ? "assistant" : ""}`, role === "assistant" ? "P" : "You");
   const bubble = createElement("div", "bubble");
 
@@ -117,25 +141,16 @@ function addThinkingMessage() {
   return addMessage("assistant", thinking);
 }
 
-function renderList(title, items, className) {
-  const section = createElement("div");
-  const heading = createElement("p", "", title);
-  const list = createElement("ul", className);
-  items.forEach((item) => {
-    list.appendChild(createElement("li", "", item));
-  });
-  section.appendChild(heading);
-  section.appendChild(list);
-  return section;
-}
-
 function renderFeedback(checkId) {
   const row = createElement("div", "feedback-row");
-  const yes = createElement("button", "ghost-button", "Correct");
-  const no = createElement("button", "ghost-button", "Incorrect");
+  row.appendChild(createElement("span", "feedback-label", "Was this analysis helpful?"));
 
+  const yes = createElement("button", "ghost-button", "Helpful");
+  const no = createElement("button", "ghost-button", "Not helpful");
   yes.type = "button";
   no.type = "button";
+  yes.setAttribute("aria-label", "This analysis was helpful");
+  no.setAttribute("aria-label", "This analysis was not helpful");
 
   yes.addEventListener("click", () => submitFeedback(checkId, true, yes, no));
   no.addEventListener("click", () => submitFeedback(checkId, false, no, yes));
@@ -145,43 +160,99 @@ function renderFeedback(checkId) {
   return row;
 }
 
+function addReportSection(card, title, className) {
+  const section = createElement("section", `report-section ${className}`);
+  section.appendChild(createElement("h4", "report-section-title", title));
+  card.appendChild(section);
+  return section;
+}
+
 function renderVerdict(data) {
   const card = createElement("div", "verdict-card");
-  const head = createElement("div", "verdict-head");
-  const label = createElement("span", `verdict-label ${data.verdict}`, data.verdict);
-  const confidence = createElement("strong", "", `${Math.round((data.confidence_score || 0) * 100)}% confidence`);
+  const verdictLabels = {
+    safe: "No threat detected",
+    suspicious: "Suspicious content detected",
+    malicious: "Malicious content detected",
+  };
+  const verdictClass = Object.prototype.hasOwnProperty.call(verdictLabels, data.verdict)
+    ? data.verdict
+    : "unknown";
+  const score = Number(data.confidence_score);
+  const confidence = Number.isFinite(score) ? Math.max(0, Math.min(100, Math.round(score * 100))) : null;
 
-  head.appendChild(label);
-  head.appendChild(confidence);
-  card.appendChild(head);
+  const header = createElement("header", `report-header ${verdictClass}`);
+  const headingGroup = createElement("div", "report-heading-group");
+  const statusIcon = createElement("span", "report-status-icon", verdictClass === "safe" ? "✓" : verdictClass === "unknown" ? "?" : "!");
+  statusIcon.setAttribute("aria-hidden", "true");
+  const headingCopy = createElement("div", "report-heading-copy");
+  headingCopy.appendChild(createElement("span", "report-eyebrow", "PHOENIX THREAT ANALYSIS"));
+  headingCopy.appendChild(createElement("h3", "report-heading", verdictLabels[verdictClass] || "Analysis result"));
+  headingGroup.appendChild(statusIcon);
+  headingGroup.appendChild(headingCopy);
+  header.appendChild(headingGroup);
 
-  const explanation = createElement("p", "", data.explanation || "No explanation was returned.");
-  const action = createElement("p", "", `Recommended action: ${data.recommended_action || "Review carefully."}`);
+  const confidenceBlock = createElement("div", "report-confidence");
+  confidenceBlock.appendChild(createElement("strong", "", confidence === null ? "N/A" : `${confidence}%`));
+  confidenceBlock.appendChild(createElement("span", "", "confidence"));
+  header.appendChild(confidenceBlock);
+  card.appendChild(header);
 
-  card.appendChild(explanation);
-  card.appendChild(action);
-
-  const bar = createElement("div", "confidence-bar");
-  const fill = createElement("div", "confidence-fill");
-  fill.style.width = `${Math.max(0, Math.min(100, (data.confidence_score || 0) * 100))}%`;
-  if (data.verdict === "malicious") {
-    fill.style.background = "#b42318";
-  } else if (data.verdict === "suspicious") {
-    fill.style.background = "#d09419";
+  if (confidence !== null) {
+    const meter = createElement("div", `confidence-bar ${verdictClass}`);
+    meter.setAttribute("role", "meter");
+    meter.setAttribute("aria-label", "Analysis confidence");
+    meter.setAttribute("aria-valuemin", "0");
+    meter.setAttribute("aria-valuemax", "100");
+    meter.setAttribute("aria-valuenow", String(confidence));
+    const fill = createElement("div", "confidence-fill");
+    fill.style.width = `${confidence}%`;
+    meter.appendChild(fill);
+    card.appendChild(meter);
   }
-  bar.appendChild(fill);
-  card.appendChild(bar);
 
-  if (Array.isArray(data.signals) && data.signals.length > 0) {
-    card.appendChild(renderList("Signals Phoenix used:", data.signals, "signal-list"));
+  const summary = addReportSection(card, "Analysis summary", "report-summary");
+  summary.appendChild(createElement("p", "report-copy", data.explanation || "No explanation was returned."));
+
+  const signals = Array.isArray(data.signals)
+    ? data.signals.filter((signal) => typeof signal === "string" && signal.trim())
+    : [];
+  if (signals.length) {
+    const signalSection = addReportSection(card, "Signals detected", "report-signals");
+    const list = createElement("ul", "signal-list");
+    signals.forEach((signal) => {
+      const item = createElement("li", "signal-item");
+      item.appendChild(createElement("span", "signal-dot", ""));
+      item.appendChild(createElement("span", "signal-copy", signal));
+      item.appendChild(createElement("span", "signal-tag", "Observed"));
+      list.appendChild(item);
+    });
+    signalSection.appendChild(list);
   }
 
-  if (Array.isArray(data.steps) && data.steps.length > 0) {
-    card.appendChild(renderList("What happened:", data.steps, "step-list"));
+  const recommendation = addReportSection(card, "Recommended next step", "report-recommendation");
+  const recommendationBox = createElement("div", "recommendation-box");
+  recommendationBox.appendChild(createElement("span", "recommendation-number", "1"));
+  recommendationBox.appendChild(createElement("p", "report-copy", data.recommended_action || "No recommended action was provided."));
+  recommendation.appendChild(recommendationBox);
+
+  const urls = Array.isArray(data.extracted_urls)
+    ? data.extracted_urls.filter((url) => typeof url === "string" && url.trim())
+    : [];
+  if (urls.length) {
+    const urlSection = addReportSection(card, "URLs found in submission", "report-urls");
+    const urlList = createElement("ul", "extracted-url-list");
+    urls.forEach((url) => urlList.appendChild(createElement("li", "extracted-url", url)));
+    urlSection.appendChild(urlList);
   }
+
+  card.appendChild(createElement(
+    "p",
+    "report-disclaimer",
+    "Automated analysis can miss risks. Verify important security decisions independently."
+  ));
 
   if (data.cache_hit) {
-    card.appendChild(createElement("p", "muted", "This verdict was served from the cache."));
+    card.appendChild(createElement("p", "report-cache-note", "This result was retrieved from the analysis cache."));
   }
 
   if (data.check_id) {
@@ -240,7 +311,7 @@ async function loadSession(sessionId) {
   stream.innerHTML = "";
   (data.messages || []).forEach((message) => {
     const verdict = message.role === "assistant" ? verdictFromStoredMessage(message) : null;
-    addMessage(message.role, verdict ? renderVerdict(verdict) : message.content);
+    addMessage(message.role, verdict && !verdict.follow_up ? renderVerdict(verdict) : message.content);
   });
   if (!(data.messages || []).length) renderEmptyState();
   clearActiveSession();
@@ -250,6 +321,10 @@ async function loadSession(sessionId) {
 function startNewChat() {
   currentSessionId = null;
   clearActiveSession();
+  input.value = "";
+  inputType.value = "auto";
+  resizeInput();
+  updateCharacterCount();
   renderEmptyState();
   if (!rateLimitLocked) {
     input?.focus();
@@ -281,18 +356,37 @@ async function submitFeedback(checkId, isCorrect, clicked, other) {
   } catch (error) {
     clicked.disabled = false;
     other.disabled = false;
-    clicked.textContent = isCorrect ? "Correct" : "Incorrect";
+    clicked.textContent = isCorrect ? "Helpful" : "Not helpful";
     addMessage("assistant", error.message || "Feedback failed.");
   }
 }
 
 function selectedType() {
-  return form.querySelector('input[name="type"]:checked')?.value || "auto";
+  return inputType?.value || "auto";
 }
 
 function resizeInput() {
   input.style.height = "auto";
   input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
+}
+
+function updateCharacterCount() {
+  if (!input || !form) return;
+  const limit = selectedType() === "url"
+    ? Number(form.dataset.urlLimit)
+    : Number(form.dataset.textLimit);
+  const overLimit = input.value.length > limit;
+  if (characterCount) {
+    characterCount.textContent = `${input.value.length.toLocaleString()} / ${limit.toLocaleString()}`;
+    characterCount.classList.toggle("over-limit", overLimit);
+  }
+  if (clearInputButton) {
+    clearInputButton.disabled = !input.value;
+  }
+  const submitButton = getSubmitButton();
+  if (submitButton) {
+    submitButton.disabled = rateLimitLocked || overLimit;
+  }
 }
 
 async function analyze(message) {
@@ -334,7 +428,7 @@ async function analyze(message) {
       return;
     }
 
-    addMessage("assistant", renderVerdict(data));
+    addMessage("assistant", data.follow_up ? data.explanation : renderVerdict(data));
     if (data.session) {
       currentSessionId = data.session.id;
       await loadSessions();
@@ -354,14 +448,19 @@ function bindSuggestions() {
   document.querySelectorAll(".suggestion").forEach((button) => {
     button.addEventListener("click", () => {
       input.value = button.dataset.prompt || "";
+      inputType.value = button.dataset.type || "auto";
       resizeInput();
+      updateCharacterCount();
       input.focus();
     });
   });
 }
 
 if (form && input && stream) {
-  input.addEventListener("input", resizeInput);
+  input.addEventListener("input", () => {
+    resizeInput();
+    updateCharacterCount();
+  });
 
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey) {
@@ -382,14 +481,28 @@ if (form && input && stream) {
     }
     input.value = "";
     resizeInput();
+    updateCharacterCount();
     analyze(message);
   });
 
   bindSuggestions();
   newChatButton?.addEventListener("click", startNewChat);
+  clearInputButton?.addEventListener("click", () => {
+    input.value = "";
+    inputType.value = "auto";
+    resizeInput();
+    updateCharacterCount();
+    input.focus();
+  });
+  updateCharacterCount();
   if (rateLimitState?.dataset.message) {
     setComposerLocked(true);
     showRateLimitPopup(rateLimitState.dataset.message);
   }
-  loadSessions();
+  loadSessions().then(() => {
+    const requestedSessionId = new URLSearchParams(window.location.search).get("session_id");
+    if (requestedSessionId && /^\d+$/.test(requestedSessionId)) {
+      loadSession(requestedSessionId);
+    }
+  });
 }

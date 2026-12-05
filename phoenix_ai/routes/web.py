@@ -1,7 +1,8 @@
 from flask import Blueprint, jsonify, render_template
 from flask_login import current_user, login_required
 
-from ..models import ApiKey, Check, FlaggedForReview, User, db
+from ..models import ApiKey, ChatSession, Check, FlaggedForReview, User, db
+from ..services.dashboard import build_dashboard_data
 from ..services.permissions import admin_required
 from ..services.feedback import build_transparency_stats
 
@@ -9,6 +10,7 @@ web_bp = Blueprint("web", __name__)
 
 
 @web_bp.get("/")
+@login_required
 def index() -> str:
     return render_template("chat.html", footer_text="Developed by Ali Haroon CEO & Co-Founder of Pheonixtech.ai")
 
@@ -21,11 +23,9 @@ def health() -> tuple[dict[str, str], int]:
 @web_bp.get("/dashboard")
 @login_required
 def dashboard() -> str:
-    api_keys = ApiKey.query.filter_by(user_id=current_user.id).order_by(ApiKey.created_at.desc()).all()
     return render_template(
         "dashboard.html",
-        api_keys=api_keys,
-        new_api_key=None,
+        **build_dashboard_data(current_user.id),
         footer_text="Developed by Ali Haroon CEO & Co-Founder of Pheonixtech.ai",
     )
 
@@ -69,10 +69,19 @@ def admin_dashboard() -> str:
 @web_bp.get("/transparency")
 def transparency() -> str:
     stats = build_transparency_stats()
+    recent_sessions = []
+    if current_user.is_authenticated:
+        recent_sessions = (
+            ChatSession.query.filter_by(user_id=current_user.id)
+            .order_by(ChatSession.updated_at.desc())
+            .limit(5)
+            .all()
+        )
     return render_template(
         "transparency.html",
         footer_text="Developed by Ali Haroon CEO & Co-Founder of Pheonixtech.ai",
         stats=stats,
+        recent_sessions=recent_sessions,
     )
 
 

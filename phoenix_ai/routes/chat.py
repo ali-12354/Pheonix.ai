@@ -71,6 +71,7 @@ def _serialize_chat_message(message: ChatMessage) -> dict[str, object]:
 
 
 @chat_bp.get("")
+@login_required
 def chat_home() -> str:
     return render_template("chat.html", footer_text="Developed by Ali Haroon CEO & Co-Founder of Pheonixtech.ai")
 
@@ -102,6 +103,7 @@ def chat_session_detail(session_id: int):
 
 
 @chat_bp.post("/analyze")
+@login_required
 def chat_analyze():
     payload = request.get_json(silent=True) or {}
     message = payload.get("message", "")
@@ -213,6 +215,7 @@ def chat_analyze():
 
 
 @chat_bp.post("")
+@login_required
 def chat_submit() -> str:
     user_input = request.form.get("message", "")
     input_type = request.form.get("type", "email")
