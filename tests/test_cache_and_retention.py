@@ -48,6 +48,30 @@ class CacheAndRetentionTests(unittest.TestCase):
         )
         payload = second.get_json()
         self.assertTrue(payload["cache_hit"])
+        self.assertIn("risk_score", payload)
+        self.assertFalse(any("__source_status__" in signal for signal in payload["signals"]))
+
+    def test_legacy_cache_entries_are_not_reused_after_scoring_changes(self) -> None:
+        with self.app.app_context():
+            now = datetime.now(timezone.utc)
+            db.session.add(
+                VerdictCache(
+                    cache_key="url:legacy-hash",
+                    input_type="url",
+                    input_hash="legacy-hash",
+                    verdict="safe",
+                    confidence_score=0.15,
+                    signals=["old result"],
+                    extracted_urls=[],
+                    rag_context=[],
+                    prompt_injection_flagged=False,
+                    cached_at=now,
+                    expires_at=now + timedelta(hours=1),
+                )
+            )
+            db.session.commit()
+
+            self.assertIsNone(get_cached_verdict("url", "legacy-hash"))
 
     def test_retention_cleanup_archives_and_deletes_old_rows(self) -> None:
         with self.app.app_context():

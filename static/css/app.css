@@ -1175,6 +1175,7 @@ button {
 }
 
 .report-header.suspicious,
+.report-header.inconclusive,
 .report-header.unknown {
   border-bottom-color: #eee8d8;
   background: #faf8f2;
@@ -1377,7 +1378,8 @@ button {
 }
 
 .report-disclaimer,
-.report-cache-note {
+.report-cache-note,
+.report-score-note {
   margin: 0;
   padding: 10px 16px 0;
   color: #89867d;
@@ -1385,7 +1387,8 @@ button {
   line-height: 1.5;
 }
 
-.report-cache-note {
+.report-cache-note,
+.report-score-note {
   padding-top: 5px;
 }
 
@@ -2166,6 +2169,7 @@ button {
 
 .verdict-guide-grid {
   gap: 9px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .verdict-guide {

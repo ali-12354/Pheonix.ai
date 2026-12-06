@@ -59,11 +59,11 @@
               </span>
               <div class="activity-details">
                 <strong>{% if check.input_type == 'url' %}URL analysis{% else %}Email or message analysis{% endif %}</strong>
-                <span>{{ check.signals|length }} signal{% if check.signals|length != 1 %}s{% endif %} considered · Check #{{ check.id }}</span>
+                <span>Analysis and source checks · Check #{{ check.id }}</span>
               </div>
               <div class="activity-result">
                 <span class="status-chip {% if check.verdict == 'safe' %}success{% elif check.verdict == 'malicious' %}danger{% else %}warning{% endif %}">{{ check.verdict|title }}</span>
-                <span class="activity-confidence">{{ '%.0f'|format(check.confidence_score * 100) }}% · {{ check.created_at.strftime('%b %d, %I:%M %p') }}</span>
+                <span class="activity-confidence">Risk {{ '%.0f'|format(check.confidence_score * 100) }}/100 · {{ check.created_at.strftime('%b %d, %I:%M %p') }}</span>
               </div>
             </article>
           {% else %}

@@ -6,7 +6,7 @@ from flask_login import current_user, login_required
 from ..models import Check, RateLimitLog, VerdictFeedback, db
 from ..services.api_auth import authenticate_api_key, get_bearer_token
 from ..security import hash_text, normalize_input
-from ..services.checker import analyze_submission
+from ..services.checker import analyze_submission, split_source_status
 from ..services.cache import get_cached_verdict, purge_expired_cache_entries, store_cached_verdict
 from ..services.checker import make_result_from_cached_verdict
 from ..services.pipeline import persist_check
@@ -49,7 +49,6 @@ def check() -> tuple[dict[str, object], int]:
                 normalized_input=normalized_input.value,
                 input_hash=input_hash,
                 cached_verdict=cached_verdict,
-                input_type=input_type,
             )
         else:
             result = analyze_submission(
@@ -80,8 +79,8 @@ def check() -> tuple[dict[str, object], int]:
         input_type=input_type,
         input_hash=result.input_hash,
         verdict=result.verdict,
-        confidence_score=result.confidence_score,
-        signals=result.signals,
+        risk_score=result.risk_score,
+        signals=result.persisted_signals,
         extracted_urls=result.extracted_urls,
         rag_context=result.rag_context,
         prompt_injection_flagged=result.prompt_injection_flagged,
@@ -93,21 +92,35 @@ def check() -> tuple[dict[str, object], int]:
     )
 
     webhook_summary = deliver_webhooks_for_check(check)
+    synthesis = synthesize_verdict(
+        input_text=result.normalized_input,
+        verdict=result.verdict,
+        risk_score=result.risk_score,
+        signals=result.signals,
+        diagnostics=result.diagnostics,
+        rag_context=result.rag_context,
+    )
 
     return (
         jsonify(
             check_id=check.id,
             verdict=result.verdict,
-            confidence_score=result.confidence_score,
+            risk_score=result.risk_score,
+            risk_score_semantics="Uncalibrated analysis index from 0 to 1; not a probability",
+            confidence_score=result.risk_score,
             signals=result.signals,
-            explanation="; ".join(result.signals),
+            diagnostics=result.diagnostics,
+            explanation=synthesis.explanation,
+            recommended_action=synthesis.recommended_action,
             extracted_urls=result.extracted_urls,
             rag_context=result.rag_context,
             prompt_injection_flagged=result.prompt_injection_flagged,
             synthesis={
-                "used_llm": False,
-                "recommended_action": "Use the checker result for immediate safety guidance.",
-                "confidence_summary": f"Confidence score {result.confidence_score:.2f}",
+                "used_llm": synthesis.used_llm,
+                "recommended_action": synthesis.recommended_action,
+                "confidence_summary": synthesis.confidence_summary,
+                "risk_summary": synthesis.confidence_summary,
+                "risk_score": result.risk_score,
             },
             cache_hit="Served from verdict cache" in result.signals,
             webhook_delivery={
@@ -146,19 +159,25 @@ def explain() -> tuple[dict[str, object], int]:
     synthesis = synthesize_verdict(
         input_text=result.normalized_input,
         verdict=result.verdict,
-        confidence_score=result.confidence_score,
+        risk_score=result.risk_score,
         signals=result.signals,
+        diagnostics=result.diagnostics,
         rag_context=result.rag_context,
     )
 
     return (
         jsonify(
             verdict=synthesis.verdict,
+            risk_score=result.risk_score,
             confidence_summary=synthesis.confidence_summary,
+            risk_summary=synthesis.confidence_summary,
+            confidence_score=result.risk_score,
+            risk_score_semantics="Uncalibrated analysis index from 0 to 1; not a probability",
             explanation=synthesis.explanation,
             recommended_action=synthesis.recommended_action,
             used_llm=synthesis.used_llm,
             signals=result.signals,
+            diagnostics=result.diagnostics,
             rag_context=result.rag_context,
         ),
         200,
@@ -195,8 +214,10 @@ def history() -> tuple[dict[str, object], int]:
                     "id": check.id,
                     "input_type": check.input_type,
                     "verdict": check.verdict,
+                    "risk_score": check.confidence_score,
                     "confidence_score": check.confidence_score,
-                    "signals": check.signals,
+                    "signals": split_source_status(check.signals)[0],
+                    "diagnostics": split_source_status(check.signals)[1],
                     "created_at": check.created_at.isoformat(),
                 }
                 for check in checks

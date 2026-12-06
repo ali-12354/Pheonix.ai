@@ -1,8 +1,12 @@
 import unittest
+from unittest.mock import patch
 
 from phoenix_ai import create_app
 from phoenix_ai.models import ApiKey, ChatSession, Check, FlaggedForReview, User, db
 from phoenix_ai.services.auth import generate_api_key, hash_api_key, hash_password
+from phoenix_ai.services.checker import _count_subdomains, analyze_submission
+from phoenix_ai.security import normalize_input
+from phoenix_ai.routes.chat import _prepare_scan_input
 
 
 class CheckerApiTests(unittest.TestCase):
@@ -33,9 +37,13 @@ class CheckerApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         payload = response.get_json()
-        self.assertEqual(payload["verdict"], "malicious")
+        self.assertEqual(payload["verdict"], "suspicious")
+        self.assertIn("risk_score", payload)
+        self.assertEqual(payload["risk_score"], payload["confidence_score"])
+        self.assertEqual(payload["risk_score_semantics"], "Uncalibrated analysis index from 0 to 1; not a probability")
         self.assertTrue(any("IP address" in signal for signal in payload["signals"]))
         self.assertIn("rag_context", payload)
+        self.assertFalse(any("Source status" in signal for signal in payload["signals"]))
 
     def test_email_check_extracts_urls(self) -> None:
         response = self.client.post(
@@ -48,6 +56,125 @@ class CheckerApiTests(unittest.TestCase):
         payload = response.get_json()
         self.assertIn("https://example.com/reset", payload["extracted_urls"])
         self.assertIn("Suspicious language detected", payload["explanation"])
+        self.assertTrue(any("Embedded URL 1:" in signal for signal in payload["signals"]))
+        self.assertFalse(any("embedded URL(s)" in signal for signal in payload["signals"]))
+
+    def test_analysis_preserves_url_query_ampersands(self) -> None:
+        url = "https://example.com/search?a=1&b=2"
+        with self.app.app_context():
+            normalized = normalize_input(url, "url", limit=self.app.config["MAX_URL_LENGTH"])
+            result = analyze_submission(
+                url,
+                "url",
+                url_limit=self.app.config["MAX_URL_LENGTH"],
+                text_limit=self.app.config["MAX_TEXT_LENGTH"],
+            )
+
+        self.assertEqual(normalized.value, url)
+        self.assertEqual(result.extracted_urls, [url])
+        self.assertIn(url, result.normalized_input)
+
+    def test_analysis_extracts_and_scores_encoded_external_redirect_targets(self) -> None:
+        url = "https://short.example/redirect?next=https%3A%2F%2Flogin.attacker.example%2Fsignin"
+        with self.app.app_context():
+            result = analyze_submission(
+                url,
+                "url",
+                url_limit=self.app.config["MAX_URL_LENGTH"],
+                text_limit=self.app.config["MAX_TEXT_LENGTH"],
+            )
+
+        self.assertIn("https://login.attacker.example/signin", result.extracted_urls)
+        self.assertTrue(
+            any("Redirect parameter points to external host login.attacker.example" in signal for signal in result.signals)
+        )
+        self.assertEqual(result.verdict, "suspicious")
+
+    def test_urls_in_auto_chat_prompts_are_not_scored_as_email_text(self) -> None:
+        analysis_input, input_type = _prepare_scan_input(
+            "Please check this link and tell me if the login prompt is safe: https://example.com/home",
+            "auto",
+        )
+        with self.app.app_context():
+            result = analyze_submission(
+                analysis_input,
+                input_type,
+                url_limit=self.app.config["MAX_URL_LENGTH"],
+                text_limit=self.app.config["MAX_TEXT_LENGTH"],
+            )
+
+        self.assertFalse(any("Suspicious language detected" in signal for signal in result.signals))
+        self.assertEqual(result.verdict, "inconclusive")
+
+    def test_userinfo_and_documentation_ip_are_only_suspicious_without_provider_match(self) -> None:
+        url = "https://paypal.com@192.0.2.45/verify"
+        with self.app.app_context():
+            result = analyze_submission(
+                url,
+                "url",
+                url_limit=self.app.config["MAX_URL_LENGTH"],
+                text_limit=self.app.config["MAX_TEXT_LENGTH"],
+            )
+
+        self.assertEqual(result.verdict, "suspicious")
+        self.assertTrue(any("user information before the actual host (192.0.2.45)" in signal for signal in result.signals))
+        self.assertTrue(any("non-public IP address" in signal for signal in result.signals))
+
+    def test_internationalized_hostname_is_reported_as_a_review_signal(self) -> None:
+        with self.app.app_context():
+            result = analyze_submission(
+                "https://xn--pple-43d.example/",
+                "url",
+                url_limit=self.app.config["MAX_URL_LENGTH"],
+                text_limit=self.app.config["MAX_TEXT_LENGTH"],
+            )
+
+        self.assertTrue(any("internationalized domain encoding" in signal for signal in result.signals))
+
+    def test_subdomain_count_uses_public_suffix_boundaries(self) -> None:
+        self.assertEqual(_count_subdomains("login.secure.account.bank.co.uk"), 3)
+        self.assertEqual(_count_subdomains("bank.co.uk"), 0)
+
+    def test_chat_follow_up_reuses_the_previous_analysis(self) -> None:
+        self.client.post(
+            "/auth/login",
+            data={"email": "tester@example.com", "password": "password123"},
+        )
+        with patch("phoenix_ai.services.synthesis.ChatGroq", None):
+            first = self.client.post(
+                "/chat/analyze",
+                json={"message": "Please check https://example.com", "type": "auto"},
+            )
+            first_payload = first.get_json()
+            follow_up = self.client.post(
+                "/chat/analyze",
+                json={
+                    "message": "Why did you decide that?",
+                    "type": "auto",
+                    "session_id": first_payload["session"]["id"],
+                },
+            )
+            follow_up_payload = follow_up.get_json()
+            second_follow_up = self.client.post(
+                "/chat/analyze",
+                json={
+                    "message": "What should I do?",
+                    "type": "auto",
+                    "session_id": first_payload["session"]["id"],
+                },
+            )
+
+        second_payload = second_follow_up.get_json()
+        self.assertEqual(follow_up.status_code, 200)
+        self.assertTrue(follow_up_payload["follow_up"])
+        self.assertEqual(follow_up_payload["check_id"], first_payload["check_id"])
+        self.assertEqual(follow_up_payload["verdict"], first_payload["verdict"])
+        self.assertEqual(follow_up_payload["risk_score"], first_payload["risk_score"])
+        self.assertTrue(second_payload["follow_up"])
+        self.assertEqual(second_payload["check_id"], first_payload["check_id"])
+        self.assertEqual(second_payload["verdict"], first_payload["verdict"])
+        with self.app.app_context():
+            self.assertEqual(Check.query.count(), 1)
 
     def test_invalid_url_scheme_is_rejected(self) -> None:
         response = self.client.post(
@@ -79,6 +206,7 @@ class CheckerApiTests(unittest.TestCase):
         self.assertIn(b"What would you like to check today?", login_response.data)
         self.assertIn(b"Security Assistant", login_response.data)
         self.assertIn(b"Message Phoenix about a suspicious link or message", login_response.data)
+        self.assertIn(b"choose Email Analysis to scan the full email text", login_response.data)
         self.assertIn(b'id="chatStatus" aria-live="polite"', login_response.data)
         self.assertIn(b'class="flash success" role="status"', login_response.data)
         self.assertIn(b'class="flash-icon success"', login_response.data)
@@ -146,7 +274,7 @@ class CheckerApiTests(unittest.TestCase):
         dashboard_response = self.client.get("/dashboard")
         self.assertIn(b"1", dashboard_response.data)
         self.assertIn(b"URL analysis", dashboard_response.data)
-        self.assertIn(b"84%", dashboard_response.data)
+        self.assertIn(b"84/100", dashboard_response.data)
         self.assertIn(b"Invoice link check", dashboard_response.data)
         self.assertIn(f'href="/?session_id={chat_session_id}"'.encode(), dashboard_response.data)
 

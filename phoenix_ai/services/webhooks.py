@@ -12,6 +12,7 @@ from flask import current_app
 
 from ..extensions import db
 from ..models import Check, WebhookDeliveryLog, WebhookSubscription
+from .checker import split_source_status
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,7 @@ def create_webhook_secret() -> str:
 
 
 def build_webhook_payload(check: Check) -> dict[str, object]:
+    signals, diagnostics = split_source_status(check.signals)
     return {
         "event": "analysis.completed",
         "check": {
@@ -33,8 +35,11 @@ def build_webhook_payload(check: Check) -> dict[str, object]:
             "input_type": check.input_type,
             "input_hash": check.input_hash,
             "verdict": check.verdict,
+            "risk_score": check.confidence_score,
+            "risk_score_semantics": "Uncalibrated analysis index from 0 to 1; not a probability",
             "confidence_score": check.confidence_score,
-            "signals": check.signals,
+            "signals": signals,
+            "diagnostics": diagnostics,
             "extracted_urls": check.extracted_urls,
             "created_at": check.created_at.isoformat(),
         },
