@@ -41,6 +41,14 @@ def _parse_label(value: object) -> int | None:
         return None
 
 
+def _first_nonempty(row: dict[str, object], keys: tuple[str, ...]) -> object | None:
+    for key in keys:
+        value = row.get(key)
+        if value is not None and str(value).strip() != "":
+            return value
+    return None
+
+
 def merge_training_sources(*sources: Iterable[TrainingExample]) -> list[TrainingExample]:
     merged: list[TrainingExample] = []
     seen: set[tuple[str, int]] = set()
@@ -75,7 +83,7 @@ def _load_tabular_file(path: Path, source: str) -> list[TrainingExample]:
             reader = csv.DictReader(handle)
             for row in reader:
                 text = _clean_text(row.get("text") or row.get("content") or row.get("url") or row.get("message"))
-                label = _parse_label(row.get("label") or row.get("class") or row.get("target"))
+                label = _parse_label(_first_nonempty(row, ("label", "class", "target")))
                 if text and label is not None:
                     examples.append(TrainingExample(text=text, label=label, source=source, subtype=suffix.lstrip(".")))
     elif suffix == ".jsonl":
@@ -84,7 +92,7 @@ def _load_tabular_file(path: Path, source: str) -> list[TrainingExample]:
                 continue
             row = json.loads(line)
             text = _clean_text(row.get("text") or row.get("content") or row.get("url") or row.get("message"))
-            label = _parse_label(row.get("label") or row.get("class") or row.get("target"))
+            label = _parse_label(_first_nonempty(row, ("label", "class", "target")))
             if text and label is not None:
                 examples.append(TrainingExample(text=text, label=label, source=source, subtype=suffix.lstrip(".")))
     elif suffix == ".json":
@@ -92,7 +100,7 @@ def _load_tabular_file(path: Path, source: str) -> list[TrainingExample]:
         rows = payload if isinstance(payload, list) else payload.get("data", [])
         for row in rows:
             text = _clean_text(row.get("text") or row.get("content") or row.get("url") or row.get("message"))
-            label = _parse_label(row.get("label") or row.get("class") or row.get("target"))
+            label = _parse_label(_first_nonempty(row, ("label", "class", "target")))
             if text and label is not None:
                 examples.append(TrainingExample(text=text, label=label, source=source, subtype=suffix.lstrip(".")))
     return examples
@@ -106,15 +114,20 @@ def load_ealvaradob_from_json(path: str | Path) -> list[TrainingExample]:
     return _load_tabular_file(Path(path), source="ealvaradob/phishing-dataset")
 
 
-def load_huggingface_ealvaradob(*, config_name: str | None = None, split: str = "train") -> list[TrainingExample]:
+def load_huggingface_ealvaradob(*, config_name: str | None = "combined_reduced", split: str = "train") -> list[TrainingExample]:
     if load_dataset is None:
         raise ImportError("datasets is not installed; install it to load ealvaradob/phishing-dataset directly from Hugging Face")
 
-    dataset = load_dataset("ealvaradob/phishing-dataset", name=config_name, split=split)
+    dataset = load_dataset(
+        "ealvaradob/phishing-dataset",
+        name=config_name or "combined_reduced",
+        split=split,
+        trust_remote_code=True,
+    )
     examples: list[TrainingExample] = []
     for row in dataset:
         text = _clean_text(row.get("text") or row.get("content") or row.get("url") or row.get("message"))
-        label = _parse_label(row.get("label") or row.get("class") or row.get("target"))
+        label = _parse_label(_first_nonempty(row, ("label", "class", "target")))
         if text and label is not None:
             examples.append(TrainingExample(text=text, label=label, source="ealvaradob/phishing-dataset"))
     return examples

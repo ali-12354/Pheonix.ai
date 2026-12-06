@@ -13,6 +13,8 @@ joblib
 chromadb
 langchain-groq
 langchain-core
+nltk
+datasets<4
 
 
 

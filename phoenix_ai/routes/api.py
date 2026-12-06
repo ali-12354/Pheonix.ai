@@ -85,7 +85,11 @@ def check() -> tuple[dict[str, object], int]:
         extracted_urls=result.extracted_urls,
         rag_context=result.rag_context,
         prompt_injection_flagged=result.prompt_injection_flagged,
-        ttl_seconds=current_app.config["CACHE_TTL_SECONDS"],
+        ttl_seconds=(
+            min(current_app.config["CACHE_TTL_SECONDS"], 1800)
+            if current_app.config.get("GOOGLE_SAFE_BROWSING_API_KEY")
+            else current_app.config["CACHE_TTL_SECONDS"]
+        ),
     )
 
     webhook_summary = deliver_webhooks_for_check(check)

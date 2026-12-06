@@ -16,7 +16,7 @@ INSTANCE_DIR.mkdir(exist_ok=True)
 class Config:
     SECRET_KEY = os.getenv("SECRET_KEY", "change-me")
     GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
-    GROQ_MODEL_NAME = os.getenv("GROQ_MODEL_NAME", "llama-3.3-70b-versatile")
+    GROQ_MODEL_NAME = os.getenv("GROQ_MODEL_NAME", "qwen/qwen3.8-27b")
     VIRUSTOTAL_API_KEY = os.getenv("VIRUSTOTAL_API_KEY", "")
     GOOGLE_SAFE_BROWSING_API_KEY = os.getenv("GOOGLE_SAFE_BROWSING_API_KEY", "")
     PHISHTANK_API_KEY = os.getenv("PHISHTANK_API_KEY", "")

@@ -527,11 +527,15 @@ async function analyze(message) {
       return;
     }
 
-    addMessage(
-      "assistant",
-      data.follow_up ? data.explanation : renderVerdict(data),
-      { checkId: data.check_id }
-    );
+    if (data.conversation) {
+      addMessage("assistant", data.message || "Hi! Send me a link or message whenever you'd like it checked.");
+    } else {
+      addMessage(
+        "assistant",
+        data.follow_up ? data.explanation : renderVerdict(data),
+        { checkId: data.check_id }
+      );
+    }
     if (data.session) {
       currentSessionId = data.session.id;
       await loadSessions();

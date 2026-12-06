@@ -12,6 +12,8 @@ from ..services.cache import get_cached_verdict, store_cached_verdict
 from ..services.chat_history import SQLAlchemyChatMessageHistory, create_chat_session, get_user_chat_session, make_session_title
 from ..services.pipeline import persist_check
 from ..services.checker import analyze_submission, extract_urls_from_text, make_result_from_cached_verdict
+from ..services.chat_assistant import generate_chat_reply
+from ..services.intents import detect_conversation_intent, should_scan_message
 from ..services.synthesis import synthesize_verdict
 from ..security import hash_text, normalize_input
 
@@ -31,6 +33,15 @@ def _is_follow_up(message: str) -> bool:
     lowered = message.lower()
     follow_up_terms = ("why", "what should", "explain", "details", "recommend", "action", "safe", "what", "how", "tell", "mean", "should")
     return not extract_urls_from_text(message) and any(term in lowered for term in follow_up_terms)
+
+
+def _greeting_response(message: str) -> str | None:
+    intent = detect_conversation_intent(message)
+    if intent is None or extract_urls_from_text(message):
+        return None
+    if intent == "thanks":
+        return "You're welcome! Paste a link, email, or message whenever you'd like me to check it."
+    return "I'm doing well, thanks for asking! If you have a suspicious link, email, or message, send it over and I'll check it for you."
 
 
 def _serialize_response(*, result, synthesis, check_id: int | None, cache_hit: bool = False, follow_up: bool = False) -> dict[str, object]:
@@ -131,7 +142,41 @@ def chat_analyze():
         history = SQLAlchemyChatMessageHistory(chat_session)
 
     previous_messages = history.messages if history is not None else []
-    follow_up = bool(_is_follow_up(message) and (previous_messages or session.get("last_phoenix_result")))
+    conversational_reply = _greeting_response(message)
+    if conversational_reply is not None:
+        session.pop("last_phoenix_result", None)
+        response = {"conversation": True, "message": conversational_reply}
+        if history is not None and chat_session is not None:
+            if chat_session.title == "New chat":
+                chat_session.title = make_session_title(message)
+            history.add_message(HumanMessage(content=message))
+            history.add_message(AIMessage(content=conversational_reply, additional_kwargs={"phoenix_conversation": True}))
+            db.session.commit()
+            response["session"] = _serialize_chat_session(chat_session)
+        return jsonify(response), 200
+
+    if not should_scan_message(message, requested_type):
+        conversational_reply = generate_chat_reply(message, previous_messages)
+        session.pop("last_phoenix_result", None)
+        response = {"conversation": True, "message": conversational_reply}
+        if history is not None and chat_session is not None:
+            if chat_session.title == "New chat":
+                chat_session.title = make_session_title(message)
+            history.add_message(HumanMessage(content=message))
+            history.add_message(AIMessage(content=conversational_reply, additional_kwargs={"phoenix_conversation": True}))
+            db.session.commit()
+            response["session"] = _serialize_chat_session(chat_session)
+        return jsonify(response), 200
+
+    previous_assistant_message = next(
+        (item for item in reversed(previous_messages) if isinstance(item, AIMessage)),
+        None,
+    )
+    has_previous_verdict = bool(
+        previous_assistant_message
+        and previous_assistant_message.additional_kwargs.get("phoenix_verdict")
+    ) or bool((session.get("last_phoenix_result") or {}).get("check_id"))
+    follow_up = bool(_is_follow_up(message) and has_previous_verdict)
 
     input_type = cast(Literal["url", "email"], _resolve_input_type(message, requested_type))
     cache_hit = False
@@ -198,7 +243,11 @@ def chat_analyze():
             extracted_urls=result.extracted_urls,
             rag_context=result.rag_context,
             prompt_injection_flagged=result.prompt_injection_flagged,
-            ttl_seconds=current_app.config["CACHE_TTL_SECONDS"],
+            ttl_seconds=(
+                min(current_app.config["CACHE_TTL_SECONDS"], 1800)
+                if current_app.config.get("GOOGLE_SAFE_BROWSING_API_KEY")
+                else current_app.config["CACHE_TTL_SECONDS"]
+            ),
         )
 
     response = _serialize_response(result=result, synthesis=synthesis, check_id=persisted_check.id, cache_hit=cache_hit, follow_up=follow_up)

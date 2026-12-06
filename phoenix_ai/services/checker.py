@@ -2,14 +2,19 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+import html
 from ipaddress import ip_address
 from urllib.parse import urlparse
+
+from flask import current_app
 
 from ..config import Config
 from ..ml.features import build_model_input, extract_signal_features
 from ..ml.runtime import predict_risk
 from ..rag.retrieval import retrieve_supporting_context
 from ..security import SanitizedInput, hash_text, normalize_input
+from .google_safe_browsing import lookup_url as lookup_google_safe_browsing
+from .virustotal import lookup_url_report
 
 SUSPICIOUS_KEYWORDS = (
     "verify your account",
@@ -139,6 +144,71 @@ def _blend_with_rag(normalized_input: str, signals: list[str]) -> tuple[list[str
     return signals + ["Retrieved phishing-pattern context from knowledge base"], rag_signals
 
 
+def _blend_with_virustotal(input_value: str, input_type: str, score: float, signals: list[str]) -> tuple[float, list[str]]:
+    if current_app.testing:
+        return score, signals
+    api_key = current_app.config.get("VIRUSTOTAL_API_KEY", "")
+    if not api_key:
+        return score, signals
+
+    candidates = extract_urls_from_text(input_value)
+    if input_type == "url":
+        candidates = [input_value.strip()]
+    if not candidates:
+        return score, signals
+
+    url = html.unescape(candidates[0]).rstrip(".,;:!?)]}")
+    report = lookup_url_report(url, api_key)
+    if report.status == "not_found":
+        return score, signals + ["VirusTotal has no existing report for this URL; no new scan was submitted"]
+    if report.status == "rate_limited":
+        return score, signals + ["VirusTotal lookup is rate limited; local analysis was used"]
+    if report.status == "unauthorized":
+        return score, signals + ["VirusTotal rejected the configured API key; local analysis was used"]
+    if report.status != "report":
+        return score, signals + ["VirusTotal was unavailable; local analysis was used"]
+
+    total = report.malicious + report.suspicious + report.harmless + report.undetected
+    signals = signals + [
+        f"VirusTotal report: {report.malicious} malicious, {report.suspicious} suspicious, "
+        f"{report.harmless} harmless detections across {total} reporting engines"
+    ]
+    if report.malicious >= 3:
+        score = max(score, 0.75)
+    elif report.malicious or report.suspicious:
+        score = max(score, 0.35)
+    return score, signals
+
+
+def _blend_with_google_safe_browsing(input_value: str, input_type: str, score: float, signals: list[str]) -> tuple[float, list[str]]:
+    if current_app.testing:
+        return score, signals
+    api_key = current_app.config.get("GOOGLE_SAFE_BROWSING_API_KEY", "")
+    if not api_key:
+        return score, signals
+
+    candidates = extract_urls_from_text(input_value)
+    if input_type == "url":
+        candidates = [input_value.strip()]
+    if not candidates:
+        return score, signals
+
+    url = html.unescape(candidates[0]).rstrip(".,;:!?)]}")
+    result = lookup_google_safe_browsing(url, api_key)
+    if result.status == "match":
+        kinds = ", ".join(result.threat_types)
+        return max(score, 0.80), signals + [
+            f"Google Safe Browsing reports a threat match ({kinds}). This signal can be incomplete or incorrect; see the Google Safe Browsing Advisory."
+        ]
+    if result.status == "clear":
+        return score, signals + ["Google Safe Browsing found no threat-list match for this URL; this does not guarantee the URL is safe"]
+    if result.status == "rate_limited":
+        return score, signals + ["Google Safe Browsing lookup is rate limited; local analysis was used"]
+    if result.status == "unauthorized":
+        return score, signals + ["Google Safe Browsing rejected the request (HTTP 401/403); check that the API is enabled and the key's restrictions allow server-side use. Local analysis was used"]
+    return score, signals + ["Google Safe Browsing was unavailable; local analysis was used"]
+
+
 def make_result_from_cached_verdict(*, normalized_input: str, input_hash: str, cached_verdict, input_type: str) -> CheckResult:
     return CheckResult(
         verdict=cached_verdict.verdict,
@@ -166,6 +236,8 @@ def analyze_submission(input_value: str, input_type: str, *, url_limit: int, tex
         score, signals, verdict = _score_text(sanitized.value, extracted_urls, sanitized.flagged_prompt_injection)
 
     score, signals = _blend_with_model(sanitized.value, score, signals)
+    score, signals = _blend_with_virustotal(input_value, input_type, score, signals)
+    score, signals = _blend_with_google_safe_browsing(input_value, input_type, score, signals)
     signals, rag_context = _blend_with_rag(sanitized.value, signals)
 
     if score >= 0.55:

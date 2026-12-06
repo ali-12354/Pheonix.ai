@@ -51,15 +51,25 @@ def _subdomain_count(hostname: str | None) -> int:
     return max(len(hostname.split(".")) - 2, 0)
 
 
+def _parse_url_safely(url: str):
+    """Malformed dataset URLs should not interrupt feature extraction or training."""
+    try:
+        return urlparse(url)
+    except ValueError:
+        # urlparse raises for malformed bracketed hosts such as invalid IPv6 URLs.
+        return None
+
+
 def extract_signal_features(text: str) -> SignalFeatures:
     normalized = text or ""
     urls = extract_urls(normalized)
-    parsed_urls = [urlparse(url) for url in urls]
+    parsed_urls = [_parse_url_safely(url) for url in urls]
     max_url_length = max((len(url) for url in urls), default=0)
     has_https = int("https://" in normalized.lower())
     has_http = int("http://" in normalized.lower())
-    has_ip_host = int(any(_looks_like_ip(parsed.hostname) for parsed in parsed_urls))
-    max_subdomains = max((_subdomain_count(parsed.hostname) for parsed in parsed_urls), default=0)
+    valid_parsed_urls = [parsed for parsed in parsed_urls if parsed is not None]
+    has_ip_host = int(any(_looks_like_ip(parsed.hostname) for parsed in valid_parsed_urls))
+    max_subdomains = max((_subdomain_count(parsed.hostname) for parsed in valid_parsed_urls), default=0)
     keyword_hits = sum(1 for keyword in SUSPICIOUS_KEYWORDS if keyword in normalized.lower())
     return SignalFeatures(
         text_length=len(normalized),

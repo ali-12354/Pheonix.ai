@@ -47,6 +47,8 @@ def train_and_save_model(
 
     texts, labels = _prepare_samples(examples)
     label_counts = Counter(labels)
+    if set(label_counts) != {0, 1}:
+        raise ValueError("Training data must include both benign (0) and phishing (1) examples; PhishTank alone only supplies phishing URLs")
     class_count = len(label_counts)
     test_count = max(class_count, round(len(examples) * 0.25))
     if test_count >= len(examples):
