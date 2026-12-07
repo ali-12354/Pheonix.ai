@@ -32,6 +32,11 @@ def main() -> None:
     if args.ealvaradob_json:
         sources.append(load_ealvaradob_from_json(Path(args.ealvaradob_json)))
     if args.huggingface_split:
+        print(
+            f"Loading Hugging Face dataset ealvaradob/phishing-dataset "
+            f"(config={args.huggingface_config}, split={args.huggingface_split})...",
+            flush=True,
+        )
         sources.append(
             load_huggingface_ealvaradob(
                 config_name=args.huggingface_config,
@@ -43,7 +48,13 @@ def main() -> None:
         parser.error("Choose at least one source: --huggingface-split, --phishtank-url, --ealvaradob-csv, or --ealvaradob-json")
 
     dataset = merge_training_sources(*sources)
-    result = train_and_save_model(dataset, artifact_path=args.artifact_path, metadata_path=args.metadata_path)
+    print(f"Loaded {len(dataset)} unique labeled examples. Training memory-efficient classifier...", flush=True)
+    result = train_and_save_model(
+        dataset,
+        artifact_path=args.artifact_path,
+        metadata_path=args.metadata_path,
+        progress_callback=lambda message: print(message, flush=True),
+    )
     print(f"Trained model saved to {result.artifact_path}")
     print(f"Metadata saved to {result.metadata_path}")
     print(result.metrics)

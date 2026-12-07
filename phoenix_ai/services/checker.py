@@ -264,13 +264,21 @@ def _score_text(value: str, prompt_injection_flagged: bool) -> tuple[float, list
     return min(score, 0.99), signals
 
 
-def _blend_with_model(normalized_input: str, heuristic_score: float) -> tuple[float, list[str], bool]:
+def _blend_with_model(
+    normalized_input: str,
+    heuristic_score: float,
+) -> tuple[float, list[str], list[str], bool]:
     prediction = predict_risk(normalized_input, artifact_path=Config.MODEL_ARTIFACT_PATH)
     if prediction is None:
-        return heuristic_score, ["ML model is unavailable; heuristic analysis was used"], False
+        return heuristic_score, [], ["ML model is unavailable; heuristic analysis was used"], False
 
     blended_score = min((heuristic_score * 0.65) + (prediction.probability * 0.35), 0.99)
-    return blended_score, [f"ML model returned an uncalibrated phishing score of {prediction.probability:.2f}"], True
+    model_signals = (
+        [f"ML model produced an elevated uncalibrated phishing score of {prediction.probability:.2f}"]
+        if blended_score >= 0.2
+        else []
+    )
+    return blended_score, model_signals, [], True
 
 
 def _blend_with_rag(normalized_input: str) -> list[str]:
@@ -446,7 +454,13 @@ def analyze_submission(input_value: str, input_type: str, *, url_limit: int, tex
             score = max(score, url_score)
             signals.extend(f"Embedded URL {index}: {signal}" for signal in url_signals)
 
-    score, model_diagnostics, model_available = _blend_with_model(sanitized.value, score)
+    if input_type == "url" and _is_reserved_or_nonpublic_url(sanitized.value):
+        model_signals = []
+        model_diagnostics = ["ML model skipped for reserved or non-public destination; local URL indicators were used"]
+        model_available = False
+    else:
+        score, model_signals, model_diagnostics, model_available = _blend_with_model(sanitized.value, score)
+    signals.extend(model_signals)
     vt_score, vt_signals, vt_diagnostics, vt_confirmed, vt_assessed = _blend_with_virustotal(
         input_value, input_type, score
     )

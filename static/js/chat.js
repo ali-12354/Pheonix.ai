@@ -275,7 +275,10 @@ function renderVerdict(data) {
     ? data.verdict
     : "unknown";
   const score = Number(data.risk_score ?? data.confidence_score);
-  const riskScore = Number.isFinite(score) ? Math.max(0, Math.min(100, Math.round(score * 100))) : null;
+  const scoreUnavailable = ["inconclusive", "unknown"].includes(verdictClass);
+  const riskScore = !scoreUnavailable && Number.isFinite(score)
+    ? Math.max(0, Math.min(100, Math.round(score * 100)))
+    : null;
 
   const header = createElement("header", `report-header ${verdictClass}`);
   const headingGroup = createElement("div", "report-heading-group");
@@ -310,7 +313,13 @@ function renderVerdict(data) {
     meter.appendChild(fill);
     card.appendChild(meter);
   }
-  card.appendChild(createElement("p", "report-score-note", "Risk index is an uncalibrated score, not a probability or confidence estimate."));
+  card.appendChild(createElement(
+    "p",
+    "report-score-note",
+    riskScore === null
+      ? "No risk index is shown because the available checks could not verify this submission."
+      : "Risk index is an uncalibrated score, not a probability or confidence estimate."
+  ));
 
   const summary = addReportSection(card, "Analysis summary", "report-summary");
   summary.appendChild(createElement("p", "report-copy", data.explanation || "No explanation was returned."));
@@ -352,7 +361,13 @@ function renderVerdict(data) {
       const item = createElement("li", "signal-item");
       item.appendChild(createElement("span", "signal-dot", ""));
       item.appendChild(createElement("span", "signal-copy", signal));
-      item.appendChild(createElement("span", "signal-tag", "Observed"));
+      item.appendChild(
+        createElement(
+          "span",
+          "signal-tag",
+          signal.startsWith("ML model produced an elevated") ? "Model" : "Observed"
+        )
+      );
       list.appendChild(item);
     });
     signalSection.appendChild(list);
@@ -368,7 +383,9 @@ function renderVerdict(data) {
     diagnostics.forEach((diagnostic) => {
       const item = createElement("li", "signal-item");
       item.appendChild(createElement("span", "signal-dot", ""));
-      item.appendChild(createElement("span", "signal-copy", diagnostic));
+      const diagnosticCopy = createElement("span", "signal-copy", diagnostic);
+      diagnosticCopy.appendChild(document.createTextNode(" "));
+      item.appendChild(diagnosticCopy);
       item.appendChild(createElement("span", "signal-tag", "Status"));
       list.appendChild(item);
     });
@@ -383,11 +400,10 @@ function renderVerdict(data) {
     malicious: "Do not interact with the link or attachment; report and block the source.",
     inconclusive: "The checks were inconclusive. Do not enter sensitive information until you verify the source independently.",
   };
-  recommendationBox.appendChild(createElement(
-    "p",
-    "report-copy",
-    isLegacyResult ? legacyActions[data.verdict] || "Use caution and review the evidence manually." : data.recommended_action || "No recommended action was provided."
-  ));
+  const recommendedAction = isLegacyResult
+    ? legacyActions[data.verdict] || "Use caution and review the evidence manually."
+    : data.recommended_action || "No recommended action was provided.";
+  recommendationBox.appendChild(createElement("p", "report-copy", ` ${recommendedAction}`));
   recommendation.appendChild(recommendationBox);
 
   const urls = Array.isArray(data.extracted_urls)

@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from phoenix_ai import create_app
 from phoenix_ai.models import ApiKey, ChatSession, Check, FlaggedForReview, User, db
+from phoenix_ai.ml.runtime import ModelPrediction
 from phoenix_ai.services.auth import generate_api_key, hash_api_key, hash_password
 from phoenix_ai.services.checker import _count_subdomains, analyze_submission
 from phoenix_ai.security import normalize_input
@@ -95,7 +96,10 @@ class CheckerApiTests(unittest.TestCase):
             "Please check this link and tell me if the login prompt is safe: https://example.com/home",
             "auto",
         )
-        with self.app.app_context():
+        with patch(
+            "phoenix_ai.services.checker.predict_risk",
+            return_value=ModelPrediction(label=1, probability=0.99),
+        ) as model_prediction, self.app.app_context():
             result = analyze_submission(
                 analysis_input,
                 input_type,
@@ -103,8 +107,27 @@ class CheckerApiTests(unittest.TestCase):
                 text_limit=self.app.config["MAX_TEXT_LENGTH"],
             )
 
+        model_prediction.assert_not_called()
         self.assertFalse(any("Suspicious language detected" in signal for signal in result.signals))
+        self.assertTrue(any("ML model skipped for reserved" in diagnostic for diagnostic in result.diagnostics))
         self.assertEqual(result.verdict, "inconclusive")
+
+    def test_elevated_model_score_is_exposed_as_an_analysis_signal(self) -> None:
+        url = "https://qeuls.buzz/OQmkMjl/pk-en?1112568378978872280&s=wa&t=1794499482&"
+        with patch(
+            "phoenix_ai.services.checker.predict_risk",
+            return_value=ModelPrediction(label=1, probability=0.85),
+        ), self.app.app_context():
+            result = analyze_submission(
+                url,
+                "url",
+                url_limit=self.app.config["MAX_URL_LENGTH"],
+                text_limit=self.app.config["MAX_TEXT_LENGTH"],
+            )
+
+        self.assertEqual(result.verdict, "suspicious")
+        self.assertTrue(any("elevated uncalibrated phishing score of 0.85" in signal for signal in result.signals))
+        self.assertFalse(any("ML model returned" in diagnostic for diagnostic in result.diagnostics))
 
     def test_userinfo_and_documentation_ip_are_only_suspicious_without_provider_match(self) -> None:
         url = "https://paypal.com@192.0.2.45/verify"

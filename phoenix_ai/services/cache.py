@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from ..extensions import db
 from ..models import VerdictCache
 
-CACHE_VERSION = "v2"
+CACHE_VERSION = "v3"
 
 
 @dataclass(frozen=True)

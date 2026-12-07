@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from phoenix_ai.ml.features import build_model_input, extract_signal_features
+from phoenix_ai.ml.features import MAX_MODEL_INPUT_CHARS, build_model_input, extract_signal_features
 from phoenix_ai.ml.ingestion import TrainingExample, merge_training_sources
 from phoenix_ai.ml.runtime import predict_risk
 from phoenix_ai.ml.training import train_and_save_model
@@ -16,6 +16,12 @@ class MLPipelineTests(unittest.TestCase):
         self.assertEqual(features.has_ip_host, 1)
         self.assertGreaterEqual(features.keyword_hits, 1)
         self.assertIn("HAS_IP_HOST_1", build_model_input("http://192.168.1.50/login"))
+
+    def test_model_input_truncates_oversized_dataset_rows(self) -> None:
+        model_input = build_model_input("a" * MAX_MODEL_INPUT_CHARS + "TAIL_NOT_INCLUDED")
+
+        self.assertNotIn("TAIL_NOT_INCLUDED", model_input)
+        self.assertIn("TEXT_LEN_40", model_input)
 
     def test_model_training_and_runtime_prediction(self) -> None:
         samples = merge_training_sources(
