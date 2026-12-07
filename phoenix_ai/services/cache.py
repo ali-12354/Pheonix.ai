@@ -6,11 +6,13 @@ from datetime import datetime, timedelta, timezone
 from ..extensions import db
 from ..models import VerdictCache
 
+CACHE_VERSION = "v3"
+
 
 @dataclass(frozen=True)
 class CachedVerdict:
     verdict: str
-    confidence_score: float
+    risk_score: float
     signals: list[str]
     extracted_urls: list[str]
     rag_context: list[str]
@@ -18,7 +20,7 @@ class CachedVerdict:
 
 
 def build_cache_key(input_type: str, input_hash: str) -> str:
-    return f"{input_type}:{input_hash}"
+    return f"{CACHE_VERSION}:{input_type}:{input_hash}"
 
 
 def get_cached_verdict(input_type: str, input_hash: str) -> CachedVerdict | None:
@@ -33,7 +35,7 @@ def get_cached_verdict(input_type: str, input_hash: str) -> CachedVerdict | None
         return None
     return CachedVerdict(
         verdict=entry.verdict,
-        confidence_score=entry.confidence_score,
+        risk_score=entry.confidence_score,
         signals=list(entry.signals or []),
         extracted_urls=list(entry.extracted_urls or []),
         rag_context=list(entry.rag_context or []),
@@ -41,7 +43,7 @@ def get_cached_verdict(input_type: str, input_hash: str) -> CachedVerdict | None
     )
 
 
-def store_cached_verdict(*, input_type: str, input_hash: str, verdict: str, confidence_score: float, signals: list[str], extracted_urls: list[str], rag_context: list[str], prompt_injection_flagged: bool, ttl_seconds: int) -> VerdictCache:
+def store_cached_verdict(*, input_type: str, input_hash: str, verdict: str, risk_score: float, signals: list[str], extracted_urls: list[str], rag_context: list[str], prompt_injection_flagged: bool, ttl_seconds: int) -> VerdictCache:
     now = datetime.now(timezone.utc)
     cache_key = build_cache_key(input_type, input_hash)
     entry = VerdictCache.query.filter_by(cache_key=cache_key).first()
@@ -49,7 +51,7 @@ def store_cached_verdict(*, input_type: str, input_hash: str, verdict: str, conf
         entry = VerdictCache(cache_key=cache_key, input_type=input_type, input_hash=input_hash)
 
     entry.verdict = verdict
-    entry.confidence_score = confidence_score
+    entry.confidence_score = risk_score
     entry.signals = signals
     entry.extracted_urls = extracted_urls
     entry.rag_context = rag_context

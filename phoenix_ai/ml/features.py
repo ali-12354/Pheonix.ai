@@ -6,6 +6,7 @@ from ipaddress import ip_address
 from urllib.parse import urlparse
 
 URL_PATTERN = re.compile(r"https?://[^\s<>'\"]+", re.IGNORECASE)
+MAX_MODEL_INPUT_CHARS = 10_000
 SUSPICIOUS_KEYWORDS = (
     "verify",
     "urgent",
@@ -97,5 +98,6 @@ def feature_tokens(features: SignalFeatures) -> list[str]:
 
 
 def build_model_input(text: str) -> str:
-    features = extract_signal_features(text)
-    return f"{text or ''} {' '.join(feature_tokens(features))}".strip()
+    normalized = (text or "")[:MAX_MODEL_INPUT_CHARS]
+    features = extract_signal_features(normalized)
+    return f"{normalized} {' '.join(feature_tokens(features))}".strip()

@@ -15,6 +15,7 @@ langchain-groq
 langchain-core
 nltk
 datasets<4
+tldextract
 
 
 

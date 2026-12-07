@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import cast, Literal
 
 from flask import Blueprint, current_app, jsonify, render_template, request, session
@@ -11,7 +12,7 @@ from ..models import ChatMessage, ChatSession
 from ..services.cache import get_cached_verdict, store_cached_verdict
 from ..services.chat_history import SQLAlchemyChatMessageHistory, create_chat_session, get_user_chat_session, make_session_title
 from ..services.pipeline import persist_check
-from ..services.checker import analyze_submission, extract_urls_from_text, make_result_from_cached_verdict
+from ..services.checker import CheckResult, analyze_submission, extract_urls_from_text, make_result_from_cached_verdict
 from ..services.chat_assistant import generate_chat_reply
 from ..services.intents import detect_conversation_intent, should_scan_message
 from ..services.synthesis import synthesize_verdict
@@ -27,6 +28,16 @@ def _resolve_input_type(message: str, requested_type: str) -> str:
     if stripped.lower().startswith(("http://", "https://")) and len(stripped.split()) == 1:
         return "url"
     return "email"
+
+
+def _prepare_scan_input(message: str, requested_type: str) -> tuple[str, str]:
+    if requested_type == "auto":
+        urls = extract_urls_from_text(message)
+        if urls:
+            if len(urls) == 1:
+                return urls[0], "url"
+            return "\n".join(urls), "email"
+    return message, _resolve_input_type(message, requested_type)
 
 
 def _is_follow_up(message: str) -> bool:
@@ -48,11 +59,15 @@ def _serialize_response(*, result, synthesis, check_id: int | None, cache_hit: b
     return {
         "check_id": check_id,
         "verdict": result.verdict,
-        "confidence_score": result.confidence_score,
+        "risk_score": result.risk_score,
+        "risk_score_semantics": "Uncalibrated analysis index from 0 to 1; not a probability",
+        "confidence_score": result.risk_score,
+        "risk_summary": synthesis.confidence_summary,
         "confidence_summary": synthesis.confidence_summary,
         "explanation": synthesis.explanation,
         "recommended_action": synthesis.recommended_action,
         "signals": result.signals,
+        "diagnostics": result.diagnostics,
         "extracted_urls": result.extracted_urls,
         "rag_context": result.rag_context,
         "prompt_injection_flagged": result.prompt_injection_flagged,
@@ -60,6 +75,33 @@ def _serialize_response(*, result, synthesis, check_id: int | None, cache_hit: b
         "cache_hit": cache_hit,
         "follow_up": follow_up,
     }
+
+
+def _restore_previous_result(payload: object, previous_input: str) -> CheckResult | None:
+    if not isinstance(payload, dict):
+        return None
+    verdict = payload.get("verdict")
+    risk_score = payload.get("risk_score", payload.get("confidence_score"))
+    if verdict not in {"safe", "suspicious", "malicious", "inconclusive"}:
+        return None
+    if not isinstance(risk_score, (int, float)) or not math.isfinite(risk_score) or not 0 <= risk_score <= 1:
+        return None
+
+    def string_list(key: str) -> list[str]:
+        value = payload.get(key, [])
+        return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
+
+    return CheckResult(
+        verdict=verdict,
+        risk_score=float(risk_score),
+        signals=string_list("signals"),
+        diagnostics=string_list("diagnostics"),
+        normalized_input=previous_input,
+        extracted_urls=string_list("extracted_urls"),
+        input_hash=hash_text(previous_input),
+        prompt_injection_flagged=bool(payload.get("prompt_injection_flagged", False)),
+        rag_context=string_list("rag_context"),
+    )
 
 
 def _serialize_chat_session(chat_session: ChatSession) -> dict[str, object]:
@@ -155,7 +197,46 @@ def chat_analyze():
             response["session"] = _serialize_chat_session(chat_session)
         return jsonify(response), 200
 
-    if not should_scan_message(message, requested_type):
+    previous_assistant_message = next(
+        (item for item in reversed(previous_messages) if isinstance(item, AIMessage)),
+        None,
+    )
+    previous_payload = (
+        previous_assistant_message.additional_kwargs.get("phoenix_verdict")
+        if previous_assistant_message
+        else None
+    )
+    previous_submission = None
+    for index in range(len(previous_messages) - 1, -1, -1):
+        item = previous_messages[index]
+        if not isinstance(item, AIMessage):
+            continue
+        prior_payload = item.additional_kwargs.get("phoenix_verdict")
+        if not isinstance(prior_payload, dict) or prior_payload.get("follow_up", False):
+            continue
+        previous_submission = next(
+            (
+                message.content
+                for message in reversed(previous_messages[:index])
+                if isinstance(message, HumanMessage)
+            ),
+            None,
+        )
+        if previous_submission is not None:
+            break
+    if previous_submission is None:
+        previous_submission = next(
+            (item.content for item in reversed(previous_messages) if isinstance(item, HumanMessage)),
+            None,
+        )
+    previous_result = (
+        _restore_previous_result(previous_payload, previous_submission)
+        if previous_submission is not None
+        else None
+    )
+    follow_up = bool(requested_type == "auto" and _is_follow_up(message) and previous_result is not None)
+
+    if not follow_up and not should_scan_message(message, requested_type):
         conversational_reply = generate_chat_reply(message, previous_messages)
         session.pop("last_phoenix_result", None)
         response = {"conversation": True, "message": conversational_reply}
@@ -168,22 +249,43 @@ def chat_analyze():
             response["session"] = _serialize_chat_session(chat_session)
         return jsonify(response), 200
 
-    previous_assistant_message = next(
-        (item for item in reversed(previous_messages) if isinstance(item, AIMessage)),
-        None,
-    )
-    has_previous_verdict = bool(
-        previous_assistant_message
-        and previous_assistant_message.additional_kwargs.get("phoenix_verdict")
-    ) or bool((session.get("last_phoenix_result") or {}).get("check_id"))
-    follow_up = bool(_is_follow_up(message) and has_previous_verdict)
+    if follow_up and previous_result is not None:
+        synthesis = synthesize_verdict(
+            input_text=previous_result.normalized_input,
+            verdict=previous_result.verdict,
+            risk_score=previous_result.risk_score,
+            signals=previous_result.signals,
+            diagnostics=previous_result.diagnostics,
+            rag_context=previous_result.rag_context,
+            is_follow_up=True,
+            user_question=message,
+        )
+        response = _serialize_response(
+            result=previous_result,
+            synthesis=synthesis,
+            check_id=(
+                previous_payload.get("check_id")
+                if isinstance(previous_payload, dict) and isinstance(previous_payload.get("check_id"), int)
+                else None
+            ),
+            cache_hit=bool(previous_payload.get("cache_hit")) if isinstance(previous_payload, dict) else False,
+            follow_up=True,
+        )
+        if history is not None and chat_session is not None:
+            history.add_message(HumanMessage(content=message))
+            history.add_message(AIMessage(content=str(response["explanation"]), additional_kwargs={"phoenix_verdict": response}))
+            db.session.commit()
+            response["session"] = _serialize_chat_session(chat_session)
+        session["last_phoenix_result"] = response
+        return jsonify(response), 200
 
-    input_type = cast(Literal["url", "email"], _resolve_input_type(message, requested_type))
+    analysis_input, resolved_type = _prepare_scan_input(message, requested_type)
+    input_type = cast(Literal["url", "email"], resolved_type)
     cache_hit = False
 
     try:
         normalized_input = normalize_input(
-            message,
+            analysis_input,
             input_type,
             limit=current_app.config["MAX_URL_LENGTH"] if input_type == "url" else current_app.config["MAX_TEXT_LENGTH"],
         )
@@ -194,12 +296,11 @@ def chat_analyze():
                 normalized_input=normalized_input.value,
                 input_hash=input_hash,
                 cached_verdict=cached_verdict,
-                input_type=input_type,
             )
             cache_hit = True
         else:
             result = analyze_submission(
-                message,
+                analysis_input,
                 input_type,
                 url_limit=current_app.config["MAX_URL_LENGTH"],
                 text_limit=current_app.config["MAX_TEXT_LENGTH"],
@@ -207,24 +308,14 @@ def chat_analyze():
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
 
-    if follow_up:
-        synthesis = synthesize_verdict(
-            input_text=result.normalized_input,
-            verdict=result.verdict,
-            confidence_score=result.confidence_score,
-            signals=result.signals,
-            rag_context=result.rag_context,
-            is_follow_up=True,
-            user_question=message,
-        )
-    else:
-        synthesis = synthesize_verdict(
-            input_text=result.normalized_input,
-            verdict=result.verdict,
-            confidence_score=result.confidence_score,
-            signals=result.signals,
-            rag_context=result.rag_context,
-        )
+    synthesis = synthesize_verdict(
+        input_text=result.normalized_input,
+        verdict=result.verdict,
+        risk_score=result.risk_score,
+        signals=result.signals,
+        diagnostics=result.diagnostics,
+        rag_context=result.rag_context,
+    )
 
     persisted_check = persist_check(
         user_id=current_user.id if current_user.is_authenticated else None,
@@ -238,8 +329,8 @@ def chat_analyze():
             input_type=input_type,
             input_hash=result.input_hash,
             verdict=result.verdict,
-            confidence_score=result.confidence_score,
-            signals=result.signals,
+            risk_score=result.risk_score,
+            signals=result.persisted_signals,
             extracted_urls=result.extracted_urls,
             rag_context=result.rag_context,
             prompt_injection_flagged=result.prompt_injection_flagged,
@@ -277,8 +368,9 @@ def chat_submit() -> str:
     synthesis = synthesize_verdict(
         input_text=result.normalized_input,
         verdict=result.verdict,
-        confidence_score=result.confidence_score,
+        risk_score=result.risk_score,
         signals=result.signals,
+        diagnostics=result.diagnostics,
         rag_context=result.rag_context,
     )
 

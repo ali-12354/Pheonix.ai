@@ -264,20 +264,29 @@ function addReportSection(card, title, className) {
 
 function renderVerdict(data) {
   const card = createElement("div", "verdict-card");
+  const isLegacyResult = !Object.prototype.hasOwnProperty.call(data, "risk_score");
   const verdictLabels = {
-    safe: "No threat detected",
-    suspicious: "Suspicious content detected",
-    malicious: "Malicious content detected",
+    safe: "No high-risk signals found",
+    suspicious: "Potential risk indicators found",
+    malicious: isLegacyResult ? "High-risk verdict (legacy result)" : "Threat intelligence match",
+    inconclusive: "Unable to verify",
   };
   const verdictClass = Object.prototype.hasOwnProperty.call(verdictLabels, data.verdict)
     ? data.verdict
     : "unknown";
-  const score = Number(data.confidence_score);
-  const confidence = Number.isFinite(score) ? Math.max(0, Math.min(100, Math.round(score * 100))) : null;
+  const score = Number(data.risk_score ?? data.confidence_score);
+  const scoreUnavailable = ["inconclusive", "unknown"].includes(verdictClass);
+  const riskScore = !scoreUnavailable && Number.isFinite(score)
+    ? Math.max(0, Math.min(100, Math.round(score * 100)))
+    : null;
 
   const header = createElement("header", `report-header ${verdictClass}`);
   const headingGroup = createElement("div", "report-heading-group");
-  const statusIcon = createElement("span", "report-status-icon", verdictClass === "safe" ? "✓" : verdictClass === "unknown" ? "?" : "!");
+  const statusIcon = createElement(
+    "span",
+    "report-status-icon",
+    verdictClass === "safe" ? "✓" : ["inconclusive", "unknown"].includes(verdictClass) ? "?" : "!"
+  );
   statusIcon.setAttribute("aria-hidden", "true");
   const headingCopy = createElement("div", "report-heading-copy");
   headingCopy.appendChild(createElement("span", "report-eyebrow", "PHOENIX THREAT ANALYSIS"));
@@ -286,31 +295,65 @@ function renderVerdict(data) {
   headingGroup.appendChild(headingCopy);
   header.appendChild(headingGroup);
 
-  const confidenceBlock = createElement("div", "report-confidence");
-  confidenceBlock.appendChild(createElement("strong", "", confidence === null ? "N/A" : `${confidence}%`));
-  confidenceBlock.appendChild(createElement("span", "", "confidence"));
-  header.appendChild(confidenceBlock);
+  const riskScoreBlock = createElement("div", "report-confidence");
+  riskScoreBlock.appendChild(createElement("strong", "", riskScore === null ? "N/A" : `${riskScore}/100`));
+  riskScoreBlock.appendChild(createElement("span", "", "risk index"));
+  header.appendChild(riskScoreBlock);
   card.appendChild(header);
 
-  if (confidence !== null) {
+  if (riskScore !== null) {
     const meter = createElement("div", `confidence-bar ${verdictClass}`);
     meter.setAttribute("role", "meter");
-    meter.setAttribute("aria-label", "Analysis confidence");
+    meter.setAttribute("aria-label", "Uncalibrated risk index from 0 to 100");
     meter.setAttribute("aria-valuemin", "0");
     meter.setAttribute("aria-valuemax", "100");
-    meter.setAttribute("aria-valuenow", String(confidence));
+    meter.setAttribute("aria-valuenow", String(riskScore));
     const fill = createElement("div", "confidence-fill");
-    fill.style.width = `${confidence}%`;
+    fill.style.width = `${riskScore}%`;
     meter.appendChild(fill);
     card.appendChild(meter);
   }
+  card.appendChild(createElement(
+    "p",
+    "report-score-note",
+    riskScore === null
+      ? "No risk index is shown because the available checks could not verify this submission."
+      : "Risk index is an uncalibrated score, not a probability or confidence estimate."
+  ));
 
   const summary = addReportSection(card, "Analysis summary", "report-summary");
   summary.appendChild(createElement("p", "report-copy", data.explanation || "No explanation was returned."));
 
-  const signals = Array.isArray(data.signals)
+  const sourceStatusPrefixes = [
+    "ML model phishing probability:",
+    "Retrieved phishing-pattern context",
+    "VirusTotal has no existing report",
+    "VirusTotal lookup is rate limited",
+    "VirusTotal rejected",
+    "VirusTotal was unavailable",
+    "Google Safe Browsing found no threat-list match",
+    "Google Safe Browsing lookup is rate limited",
+    "Google Safe Browsing rejected",
+    "Google Safe Browsing was unavailable",
+  ];
+  const storedSignals = Array.isArray(data.signals)
     ? data.signals.filter((signal) => typeof signal === "string" && signal.trim())
     : [];
+  const signals = storedSignals.filter(
+    (signal) => !sourceStatusPrefixes.some((prefix) => signal.startsWith(prefix))
+  );
+  const legacyDiagnostics = storedSignals.filter(
+    (signal) => sourceStatusPrefixes.some((prefix) => signal.startsWith(prefix))
+  );
+  const summaryByVerdict = {
+    safe: "No high-risk indicators were found by the checks available at the time. This does not guarantee safety.",
+    suspicious: "Potential warning signs were detected. Verify the destination independently before opening it or entering information.",
+    malicious: "This older result was marked high risk by the previous scoring rules. Treat it cautiously; it was not necessarily confirmed by a threat-intelligence source.",
+    inconclusive: "The available checks could not establish whether this is safe. Verify it independently before entering sensitive information.",
+  };
+  const explanation = isLegacyResult
+    ? `${summaryByVerdict[data.verdict] || "Review the evidence carefully before acting."}${signals.length ? ` Indicators: ${signals.slice(0, 2).join("; ")}.` : ""}`
+    : data.explanation;
   if (signals.length) {
     const signalSection = addReportSection(card, "Signals detected", "report-signals");
     const list = createElement("ul", "signal-list");
@@ -318,16 +361,49 @@ function renderVerdict(data) {
       const item = createElement("li", "signal-item");
       item.appendChild(createElement("span", "signal-dot", ""));
       item.appendChild(createElement("span", "signal-copy", signal));
-      item.appendChild(createElement("span", "signal-tag", "Observed"));
+      item.appendChild(
+        createElement(
+          "span",
+          "signal-tag",
+          signal.startsWith("ML model produced an elevated") ? "Model" : "Observed"
+        )
+      );
       list.appendChild(item);
     });
     signalSection.appendChild(list);
   }
 
+  const diagnostics = Array.isArray(data.diagnostics)
+    ? data.diagnostics.filter((diagnostic) => typeof diagnostic === "string" && diagnostic.trim())
+    : [];
+  diagnostics.push(...legacyDiagnostics);
+  if (diagnostics.length) {
+    const statusSection = addReportSection(card, "Source checks", "report-diagnostics");
+    const list = createElement("ul", "signal-list");
+    diagnostics.forEach((diagnostic) => {
+      const item = createElement("li", "signal-item");
+      item.appendChild(createElement("span", "signal-dot", ""));
+      const diagnosticCopy = createElement("span", "signal-copy", diagnostic);
+      diagnosticCopy.appendChild(document.createTextNode(" "));
+      item.appendChild(diagnosticCopy);
+      item.appendChild(createElement("span", "signal-tag", "Status"));
+      list.appendChild(item);
+    });
+    statusSection.appendChild(list);
+  }
   const recommendation = addReportSection(card, "Recommended next step", "report-recommendation");
   const recommendationBox = createElement("div", "recommendation-box");
   recommendationBox.appendChild(createElement("span", "recommendation-number", "1"));
-  recommendationBox.appendChild(createElement("p", "report-copy", data.recommended_action || "No recommended action was provided."));
+  const legacyActions = {
+    safe: "No obvious warning signs were detected; continue to use normal caution and do not treat this result as a guarantee.",
+    suspicious: "Verify the sender and destination independently before acting.",
+    malicious: "Do not interact with the link or attachment; report and block the source.",
+    inconclusive: "The checks were inconclusive. Do not enter sensitive information until you verify the source independently.",
+  };
+  const recommendedAction = isLegacyResult
+    ? legacyActions[data.verdict] || "Use caution and review the evidence manually."
+    : data.recommended_action || "No recommended action was provided.";
+  recommendationBox.appendChild(createElement("p", "report-copy", ` ${recommendedAction}`));
   recommendation.appendChild(recommendationBox);
 
   const urls = Array.isArray(data.extracted_urls)
@@ -533,7 +609,7 @@ async function analyze(message) {
       addMessage(
         "assistant",
         data.follow_up ? data.explanation : renderVerdict(data),
-        { checkId: data.check_id }
+        { checkId: data.follow_up ? null : data.check_id }
       );
     }
     if (data.session) {

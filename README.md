@@ -30,3 +30,7 @@ To train with the Hugging Face dataset after installing `requirements.txt`:
 ```
 
 The first run downloads the selected dataset. Add `--phishtank-url https://data.phishtank.com/data/online-valid.csv` only if you also want to merge PhishTank's phishing-only URLs. Training requires both benign and phishing examples and replaces the model artifact configured by `MODEL_ARTIFACT_PATH`.
+
+The training command prints accuracy, precision, recall, and F1 on a random holdout split and saves the metrics beside the model. These are dataset-split metrics, not a guarantee of real-world or end-to-end chat-agent accuracy. Character n-grams use batched feature hashing to keep training memory bounded; model inputs are capped to the app's 10,000-character text limit.
+
+The Hugging Face unauthenticated-request warning is informational unless downloads are rate-limited. Set `HF_TOKEN` locally if needed; never share the token. The training script prints dataset-loading and epoch progress.

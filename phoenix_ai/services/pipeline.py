@@ -18,8 +18,8 @@ def persist_check(
         input_hash=result.input_hash,
         extracted_urls=result.extracted_urls,
         verdict=result.verdict,
-        confidence_score=result.confidence_score,
-        signals=result.signals,
+        confidence_score=result.risk_score,
+        signals=result.persisted_signals,
     )
     db.session.add(check)
     db.session.commit()

@@ -34,14 +34,14 @@
 
       <section class="explain-card method-card" aria-labelledby="method-title">
         <h2 id="method-title">How analysis works</h2>
-        <p>Phoenix.ai normalizes the submitted content, extracts URLs, and checks for known risk indicators. When available, additional model and knowledge-base signals can contribute to the assessment. The result combines these signals into a verdict, confidence estimate, and practical explanation. A clean result does not guarantee that content is safe.</p>
+        <p>Phoenix.ai preserves submitted URLs, analyzes extracted links separately from surrounding message text, and checks for known risk indicators. When available, additional model and reputation checks contribute to the assessment. The displayed risk index is an uncalibrated score, not a probability or confidence estimate. A result with no high-risk indicators does not guarantee that content is safe.</p>
       </section>
 
       <section aria-labelledby="verdicts-title">
         <h2 class="content-section-title" id="verdicts-title">Understanding verdicts</h2>
         <div class="verdict-guide-grid">
           <article class="explain-card verdict-guide safe">
-            <span class="status-chip success">Safe</span>
+            <span class="status-chip success">No high-risk signals found</span>
             <p>No strong indicators were detected by the checks that ran. Stay cautious with unexpected requests.</p>
           </article>
           <article class="explain-card verdict-guide suspicious">
@@ -49,8 +49,12 @@
             <p>One or more risk indicators were detected. Verify the sender and destination before taking action.</p>
           </article>
           <article class="explain-card verdict-guide malicious">
-            <span class="status-chip danger">Malicious</span>
-            <p>Strong risk indicators were detected. Avoid opening links or sharing information with the source.</p>
+            <span class="status-chip danger">Threat intelligence match</span>
+            <p>A configured threat-intelligence source reported a match. Avoid opening links or sharing information with the source.</p>
+          </article>
+          <article class="explain-card verdict-guide inconclusive">
+            <span class="status-chip warning">Inconclusive</span>
+            <p>Available checks could not establish safety. Verify the destination independently before entering sensitive information.</p>
           </article>
         </div>
       </section>
@@ -58,8 +62,8 @@
       <div class="transparency-detail-grid">
         <section class="explain-card detail-card" aria-labelledby="confidence-title">
           <span class="explain-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="m8 14 2-3 2 2 4-5"/></svg></span>
-          <h2 id="confidence-title">Understanding confidence scores</h2>
-          <p>The score reflects the strength of signals found by the checks that ran. It is an estimate, not a guarantee or a calibrated probability that a message is malicious.</p>
+          <h2 id="confidence-title">Understanding the risk index</h2>
+          <p>The risk index combines heuristic and model signals. It is uncalibrated, not a probability or confidence estimate, and not a guarantee that a message is malicious.</p>
         </section>
         <section class="explain-card detail-card" aria-labelledby="safety-title">
           <span class="explain-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 20 7v5c0 5-3.5 8-8 10-4.5-2-8-5-8-10V7l8-4Z"/><path d="m8.5 12 2.2 2.2 4.8-5"/></svg></span>

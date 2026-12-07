@@ -32,16 +32,20 @@ def sanitize_text(value: str, *, limit: int) -> SanitizedInput:
     truncated = _truncate(value or "", limit)
     flagged = any(re.search(pattern, truncated, flags=re.IGNORECASE) for pattern in PROMPT_INJECTION_PATTERNS)
     cleaned = bleach.clean(truncated, tags=[], attributes={}, strip=True)
-    cleaned = html.escape(cleaned, quote=False)
-    return SanitizedInput(value=cleaned.strip(), flagged_prompt_injection=flagged)
+    return SanitizedInput(value=html.unescape(cleaned).strip(), flagged_prompt_injection=flagged)
 
 
 def validate_url(value: str, *, limit: int) -> SanitizedInput:
     sanitized = sanitize_text(value, limit=limit)
-    parsed = urlparse(sanitized.value)
+    try:
+        parsed = urlparse(sanitized.value)
+        hostname = parsed.hostname
+        parsed.port
+    except ValueError as exc:
+        raise ValueError("A valid URL host is required") from exc
     if parsed.scheme.lower() not in {"http", "https"}:
         raise ValueError("Only http and https URLs are allowed")
-    if not parsed.netloc:
+    if not hostname:
         raise ValueError("A valid URL host is required")
     return sanitized
 
